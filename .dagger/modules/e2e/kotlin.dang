@@ -7,6 +7,7 @@ the template's Kotlin version too.
 type KotlinChecks {
   let appName: String! = "kotlin-app"
   let appPath: String! = ".dagger/modules/e2e/out/kotlin-app"
+  let fixturePath: String! = ".dagger/modules/e2e/fixtures/kotlin"
   let sourcePath: String! = "src/main/kotlin/io/dagger/modules/kotlinapp/KotlinApp.kt"
   let playgroundRoot: String! = "/work"
 
@@ -17,6 +18,15 @@ type KotlinChecks {
 
   let generated(ws: Workspace!): Workspace! {
     javaSdk(template: "kotlin").generateScope(ws.withWorkdir(appPath), isModule: true, name: appName, clients: [])
+  }
+
+  """
+  The template's module, generated again with the fixture's source in place of
+  the template's.
+  """
+  let fixture(ws: Workspace!): Workspace! {
+    let withSource = generated(ws).withDirectory("/" + appPath, ws.directory("/" + fixturePath))
+    javaSdk.generateScope(withSource.withWorkdir(appPath), isModule: true, name: appName, clients: [])
   }
 
   """
@@ -50,13 +60,29 @@ type KotlinChecks {
   }
 
   """
-  The template's module lists its KDoc as descriptions, and its calls take a
+  The template's module lists its function with its KDoc, and its constructor
+  takes the workspace and the default base image.
+  """
+  pub templateCheck(ws: Workspace!): Void @check {
+    let pg = playground(generated(ws).directory("/" + appPath))
+    let listed = cli(pg, ["-m", "app", "functions"])
+    assert(
+      listed.exitCode == 0 and listed.stdout.contains("container") and
+        listed.stdout.contains("A container with the workspace source, ready to build."),
+      "dagger functions did not list the template's function with its KDoc:\n" + listed.stdout + listed.stderr,
+    )
+    assertCall(pg, ["container", "workdir"], "/src")
+    null
+  }
+
+  """
+  The fixture's module lists its KDoc as descriptions, and its calls take a
   nullable parameter as an optional argument, return a data class whose
   properties are fields and whose function runs on them, and take and return
   an enum.
   """
-  pub templateCheck(ws: Workspace!): Void @check {
-    let pg = playground(generated(ws).directory("/" + appPath))
+  pub fixtureCheck(ws: Workspace!): Void @check {
+    let pg = playground(fixture(ws).directory("/" + appPath))
     let listed = cli(pg, ["-m", "app", "functions"])
     assert(
       listed.exitCode == 0 and listed.stdout.contains("Greets someone.") and listed.stdout.contains("Builds a greeting."),
@@ -75,7 +101,7 @@ type KotlinChecks {
   build's output.
   """
   pub suspendCheck(ws: Workspace!): Void @check {
-    let scaffolded = generated(ws)
+    let scaffolded = fixture(ws)
     let source = "/" + appPath + "/" + sourcePath
     let suspending = scaffolded.withNewFile(source, scaffolded.file(source).contents.replace("  fun hello(", "  suspend fun hello("))
     let refused = javaSdk
