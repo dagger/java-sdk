@@ -232,7 +232,8 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                                   parseSimpleDescription(elt),
                                   new TypeInfo(typeName(tm), tk.name()),
                                   collection && elt.getAnnotation(Keys.class) != null,
-                                  collection && elt.getAnnotation(Delta.class) != null);
+                                  collection && elt.getAnnotation(Delta.class) != null,
+                                  kotlin && hasSetter(typeElement, fieldName, tm));
                           return f;
                         })
                     .toList();
@@ -449,6 +450,25 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
         || (field.startsWith("is") && getters.contains(field));
   }
 
+  private static boolean hasSetter(TypeElement typeElement, String field, TypeMirror type) {
+    return typeElement.getEnclosedElements().stream()
+        .filter(elt -> elt.getKind() == ElementKind.METHOD)
+        .filter(elt -> elt.getModifiers().contains(Modifier.PUBLIC))
+        .filter(elt -> elt.getSimpleName().contentEquals(setter(field)))
+        .map(elt -> ((ExecutableElement) elt).getParameters())
+        .anyMatch(
+            params ->
+                params.size() == 1 && typeName(params.get(0).asType()).equals(typeName(type)));
+  }
+
+  /** Kotlin names the setter of a property {@code isX} {@code setX}. */
+  private static String setter(String field) {
+    if (field.length() > 2 && field.startsWith("is") && Character.isUpperCase(field.charAt(2))) {
+      return "set" + field.substring(2);
+    }
+    return "set" + Character.toUpperCase(field.charAt(0)) + field.substring(1);
+  }
+
   /**
    * Matched by simple name, so that kapt's {@code org.jetbrains.annotations.Nullable} and the Java
    * ones count, on the declaration or, such as JSpecify's, on its type.
@@ -628,7 +648,33 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                 ModuleDispatcher.class,
                 DaggerType.JSON_CLASS);
     decodeArguments(code, parameters, "parentFields", rebuilt);
-    code.addStatement("return new $T($L)", objName, argumentList(parameters));
+    code.addStatement("$T obj = new $T($L)", objName, objName, argumentList(parameters));
+    // The constructor sets the properties it takes; a var declared in the class body gets the
+    // value it had through its setter.
+    Set<String> constructed =
+        Arrays.stream(parameters).map(ParameterInfo::name).collect(Collectors.toSet());
+    ParameterInfo[] vars =
+        Arrays.stream(objectInfo.fields())
+            .filter(field -> field.settable() && !constructed.contains(field.name()))
+            .map(
+                field ->
+                    new ParameterInfo(
+                        field.name(),
+                        "",
+                        field.type(),
+                        false,
+                        true,
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty()))
+            .toArray(ParameterInfo[]::new);
+    decodeArguments(code, vars, "parentFields", rebuilt);
+    for (ParameterInfo property : vars) {
+      code.beginControlFlow("if (parentFields.get($S) != null)", property.name())
+          .addStatement("obj.$L($L)", setter(property.name()), property.name())
+          .endControlFlow();
+    }
+    code.addStatement("return obj");
     return MethodSpec.methodBuilder(rebuildMethod(objectInfo))
         .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
         .returns(objName)

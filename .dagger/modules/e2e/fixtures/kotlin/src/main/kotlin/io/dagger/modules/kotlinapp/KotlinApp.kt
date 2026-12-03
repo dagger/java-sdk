@@ -42,6 +42,14 @@ class KotlinApp {
    */
   @Function
   fun welcome(guest: Greeting?): String = guest?.text ?: "nobody"
+
+  /**
+   * Starts a counter.
+   *
+   * @param name what it counts
+   */
+  @Function
+  fun counter(name: String): Counter = Counter(name)
 }
 
 /** A greeting and its mood. */
@@ -68,6 +76,23 @@ data class Party(
   /** The host's greeting, louder, and the first greeting. */
   @Function
   fun summary(): String = "${host.shout()} ${greetings.first().text}"
+}
+
+/** Counts its bumps. */
+@Object
+data class Counter(
+  /** What it counts. */
+  val name: String,
+) {
+  /** How many times bump ran. */
+  var count: Int = 0
+
+  /** Counts one more. */
+  @Function
+  fun bump(): Counter {
+    count++
+    return this
+  }
 }
 
 /** How to greet. */

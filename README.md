@@ -433,7 +433,8 @@ The processor reads Kotlin through kapt's stubs:
   public constructor that has the most parameters, all named after properties,
   such as a data class's primary constructor. It rebuilds such an object the
   same way when a function takes it as an argument, alone or in a list, and
-  when it is a property of another rebuilt object.
+  when it is a property of another rebuilt object. A public `var` declared in
+  the class body gets its value back through its setter.
 
 Kotlin features the SDK does not support:
 
@@ -448,7 +449,8 @@ Kotlin features the SDK does not support:
   loses the values of its `val` properties. Reading the nested schema field
   itself works.
 - State in a `var` declared in the class body of an object rebuilt through its
-  constructor: the `var` starts from its initial value on each call.
+  constructor, when the `var` is private or has a private setter: the `var`
+  starts from its initial value on each call.
 - Gradle: the template builds with Maven only.
 
 The template targets the latest Kotlin release when this SDK is released: its
