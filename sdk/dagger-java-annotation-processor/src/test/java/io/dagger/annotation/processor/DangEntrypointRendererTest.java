@@ -287,7 +287,7 @@ class DangEntrypointRendererTest {
 
   private static ParameterInfo parameter(String name, TypeInfo type) {
     return new ParameterInfo(
-        name, "", type, false, Optional.empty(), Optional.empty(), Optional.empty());
+        name, "", type, false, false, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   private static ModuleInfo module() {
@@ -304,6 +304,7 @@ class DangEntrypointRendererTest {
                   "who to greet",
                   string(),
                   false,
+                  false,
                   Optional.empty(),
                   Optional.empty(),
                   Optional.empty()),
@@ -312,6 +313,7 @@ class DangEntrypointRendererTest {
                   "",
                   new TypeInfo("boolean", TypeKind.BOOLEAN.name()),
                   true,
+                  false,
                   Optional.empty(),
                   Optional.empty(),
                   Optional.empty()),
@@ -320,6 +322,7 @@ class DangEntrypointRendererTest {
                   "src",
                   "",
                   new TypeInfo("io.dagger.client.modules.core.Directory", TypeKind.DECLARED.name()),
+                  false,
                   false,
                   Optional.empty(),
                   Optional.of("."),
@@ -355,6 +358,7 @@ class DangEntrypointRendererTest {
                   "prefix",
                   "",
                   string(),
+                  false,
                   false,
                   Optional.of("\"Hi\""),
                   Optional.empty(),

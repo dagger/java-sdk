@@ -61,6 +61,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -380,11 +381,21 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                   parseParameterDescription(elt, paramName),
                   new TypeInfo(tm.toString(), tk.name()),
                   isOptional,
+                  !isOptional && isNullable(param),
                   Optional.ofNullable(defaultValue),
                   Optional.ofNullable(defaultPath),
                   Optional.ofNullable(ignoreValue));
             })
         .toList();
+  }
+
+  /**
+   * Matched by simple name, so that kapt's {@code org.jetbrains.annotations.Nullable} and the Java
+   * ones count.
+   */
+  private static boolean isNullable(VariableElement param) {
+    return param.getAnnotationMirrors().stream()
+        .anyMatch(a -> a.getAnnotationType().asElement().getSimpleName().contentEquals("Nullable"));
   }
 
   static String quoteIfString(String value, String type) {
@@ -555,7 +566,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                   .build())
           .endControlFlow();
 
-      if (!parameterInfo.optional() && !tk.isPrimitive()) {
+      if (!parameterInfo.optional() && !parameterInfo.nullable() && !tk.isPrimitive()) {
         code.addStatement(
             "$T.requireNonNull($L, \"$L must not be null\")",
             Objects.class,
