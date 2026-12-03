@@ -1,0 +1,507 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>io.dagger.modules.daggermoduleplaceholder</groupId>
+    <artifactId>dagger-module-placeholder</artifactId>
+    <version>1.0-SNAPSHOT</version>
+    <name>dagger-module-placeholder</name>
+
+    <properties>
+        <maven.compiler.release>17</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!--
+        Controls whether the Dagger annotation processor runs to (re)generate
+        io.dagger.gen.entrypoint.Entrypoint. A plain `mvn package` leaves it at
+        "none" and just compiles the already-generated source under
+        src/generated/java. `dagger develop` / the engine pass -Ddagger.proc=full
+        to regenerate it from the current module code.
+        -->
+        <dagger.proc>none</dagger.proc>
+        <!--
+        Version of the vendored Dagger Java SDK. Only used by the
+        dagger-prebuilt-sdk profile to resolve the prebuilt SDK jars.
+        -->
+        <dagger.sdk.version>0.21.4</dagger.sdk.version>
+        <kotlin.version>2.5.0</kotlin.version>
+    </properties>
+
+    <!--
+    The Dagger Java SDK is vendored as source under sdk/ by `dagger develop`,
+    and the engine's core API is generated under clients/core. Both directories
+    are generated (see .gitattributes / .gitignore) and rebuilt by Dagger; do
+    not edit them by hand. You can add your own dependencies below.
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-bom</artifactId>
+                <version>1.61.0</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-stdlib</artifactId>
+            <version>${kotlin.version}</version>
+        </dependency>
+        <!-- Dagger Java SDK runtime dependencies -->
+        <dependency>
+            <groupId>jakarta.json</groupId>
+            <artifactId>jakarta.json-api</artifactId>
+            <version>2.1.3</version>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.json.bind</groupId>
+            <artifactId>jakarta.json.bind-api</artifactId>
+            <version>3.0.1</version>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <version>2.0.17</version>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-sdk</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>io.opentelemetry</groupId>
+                    <artifactId>opentelemetry-exporter-sender-okhttp</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-sender-jdk</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Needed only to compile the vendored annotation processor sources -->
+        <dependency>
+            <groupId>com.palantir.javapoet</groupId>
+            <artifactId>javapoet</artifactId>
+            <version>0.14.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.github.javaparser</groupId>
+            <artifactId>javaparser-core</artifactId>
+            <version>3.28.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.google.auto.service</groupId>
+            <artifactId>auto-service-annotations</artifactId>
+            <version>1.1.1</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Runtime-only dependencies -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>2.0.17</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.eclipse</groupId>
+            <artifactId>yasson</artifactId>
+            <version>3.0.4</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- Service descriptor that registers the Dagger annotation processor -->
+            <resource>
+                <directory>sdk/src/processor/resources</directory>
+            </resource>
+        </resources>
+
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <artifactId>maven-clean-plugin</artifactId>
+                    <version>3.4.0</version>
+                </plugin>
+                <plugin>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.3.1</version>
+                </plugin>
+                <plugin>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.3.0</version>
+                </plugin>
+                <plugin>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>3.4.2</version>
+                </plugin>
+                <plugin>
+                    <artifactId>maven-install-plugin</artifactId>
+                    <version>3.1.2</version>
+                </plugin>
+                <plugin>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>3.1.2</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+
+        <plugins>
+            <plugin>
+                <!--
+                Register the vendored Dagger Java SDK sources, the core client and
+                the generated entrypoint as compilation roots:
+                  - sdk/src/main/java           the hand-written SDK library
+                  - sdk/src/processor/java      the annotation processor (generates the entrypoint)
+                  - clients/core/src/main/java  the engine's core API, io.dagger.client.modules.core
+                  - src/generated/java          io.dagger.gen.entrypoint.Entrypoint, generated
+                                                from the module code (see maven-compiler-plugin)
+                -->
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.3.0</version>
+                <executions>
+                    <execution>
+                        <id>add-dagger-sdk-sources</id>
+                        <goals>
+                            <goal>add-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>sdk/src/main/java</source>
+                                <source>sdk/src/processor/java</source>
+                                <source>clients/core/src/main/java</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>add-entrypoint-source</id>
+                        <goals>
+                            <goal>add-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>src/generated/java</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <!--
+                Declared before maven-compiler-plugin, so that kotlinc compiles
+                src/main/kotlin before compile-module, whose javac pass compiles the
+                entrypoint against the Kotlin classes.
+                -->
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-maven-plugin</artifactId>
+                <version>${kotlin.version}</version>
+                <configuration>
+                    <jvmTarget>${maven.compiler.release}</jvmTarget>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>compile</id>
+                        <phase>compile</phase>
+                        <goals>
+                            <goal>compile</goal>
+                        </goals>
+                        <configuration>
+                            <sourceDirs>
+                                <sourceDir>src/main/kotlin</sourceDir>
+                            </sourceDirs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <!--
+                The module is built in two javac passes from a single `mvn package`:
+                  1. default-compile, moved to process-sources, compiles the vendored SDK,
+                     annotation processor and core client, so that the dagger-kapt
+                     profile can jar the processor at process-resources.
+                  2. compile-module compiles the module's Java sources
+                     (io.dagger.modules.*) and the entrypoint (io.dagger.gen.*), after
+                     kotlinc.
+
+                javac never runs the annotation processor. With dagger.proc=full, passed
+                by Dagger, the dagger-kapt profile runs it through kapt and
+                (re)generates the entrypoint. A plain `mvn package` compiles the
+                entrypoint vendored under src/generated/java.
+                -->
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <useIncrementalCompilation>false</useIncrementalCompilation>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>default-compile</id>
+                        <phase>process-sources</phase>
+                        <configuration>
+                            <proc>none</proc>
+                            <excludes>
+                                <exclude>io/dagger/modules/**</exclude>
+                                <exclude>io/dagger/gen/**</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>compile-module</id>
+                        <phase>compile</phase>
+                        <goals>
+                            <goal>compile</goal>
+                        </goals>
+                        <configuration>
+                            <proc>none</proc>
+                            <includes>
+                                <include>io/dagger/modules/**</include>
+                                <include>io/dagger/gen/**</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <!--
+                This plugin configuration is required by Dagger to package the module.
+                Please do not remove or modify it.
+                -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>shade</goal>
+                        </goals>
+                        <configuration>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>io.dagger.gen.entrypoint.Entrypoint</mainClass>
+                                </transformer>
+                            </transformers>
+                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                            <finalName>${project.artifactId}-${project.version}</finalName>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!--
+        Fast path used by `dagger generate` (mod.dang passes -Ddagger.sdk=prebuilt):
+        compile the module against the prebuilt Dagger Java SDK jars installed in
+        the local Maven repository instead of the vendored SDK sources, so only the
+        module's own code is compiled. This profile is internal to code generation.
+        A plain `mvn package` (no property) still compiles the vendored sources and
+        needs no prebuilt artifacts.
+        -->
+        <profile>
+            <id>dagger-prebuilt-sdk</id>
+            <activation>
+                <property>
+                    <name>dagger.sdk</name>
+                    <value>prebuilt</value>
+                </property>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.dagger</groupId>
+                    <artifactId>dagger-java-sdk</artifactId>
+                    <version>${dagger.sdk.version}</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.dagger</groupId>
+                    <artifactId>dagger-java-annotation-processor</artifactId>
+                    <version>${dagger.sdk.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <!-- Do not add the vendored SDK sources as compile roots. -->
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>add-dagger-sdk-sources</id>
+                                <phase>none</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!--
+        Opt-in runtime fast path. When `dagger generate` has committed the compiled
+        Dagger Java SDK jar under sdk/repo (enabled by the SDK's vendorSdkJar
+        setting), this profile activates automatically on its presence: the module
+        builds against that jar instead of recompiling the vendored SDK sources,
+        which stay checked in for IDE navigation. With no committed jar the profile
+        stays inactive and the build compiles the sources as usual.
+        -->
+        <profile>
+            <id>dagger-vendored-sdk-jar</id>
+            <activation>
+                <file>
+                    <exists>sdk/repo/io/dagger/dagger-java-sdk/0.21.4/dagger-java-sdk-0.21.4.jar</exists>
+                </file>
+            </activation>
+            <repositories>
+                <repository>
+                    <id>dagger-vendored-sdk</id>
+                    <url>file://${project.basedir}/sdk/repo</url>
+                    <releases>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+            </repositories>
+            <dependencies>
+                <dependency>
+                    <groupId>io.dagger</groupId>
+                    <artifactId>dagger-java-sdk</artifactId>
+                    <version>0.21.4</version>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <!-- Do not add the vendored SDK sources as compile roots. -->
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>add-dagger-sdk-sources</id>
+                                <phase>none</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <!--
+            kapt runs the Java annotation processor on stubs of the Kotlin
+            sources, and writes the entrypoint under
+            target/generated-sources/kapt/compile, where Dagger reads it.
+            kapt never loads a processor from the build's own output directory, only
+            from annotationProcessorPaths or from jars on the compile classpath, so
+            the vendored SDK and processor classes are jarred and installed into the
+            local repository first.
+            -->
+            <id>dagger-kapt</id>
+            <activation>
+                <property>
+                    <name>dagger.proc</name>
+                    <value>full</value>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>jar-dagger-processor</id>
+                                <phase>process-resources</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>dagger-processor</classifier>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <artifactId>maven-install-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>install-dagger-processor</id>
+                                <phase>process-resources</phase>
+                                <goals>
+                                    <goal>install-file</goal>
+                                </goals>
+                                <configuration>
+                                    <file>${project.build.directory}/${project.artifactId}-${project.version}-dagger-processor.jar</file>
+                                    <groupId>io.dagger.kapt</groupId>
+                                    <artifactId>${project.artifactId}-dagger-processor</artifactId>
+                                    <version>${project.version}</version>
+                                    <packaging>jar</packaging>
+                                    <generatePom>true</generatePom>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.jetbrains.kotlin</groupId>
+                        <artifactId>kotlin-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>kapt</id>
+                                <phase>compile</phase>
+                                <goals>
+                                    <goal>kapt</goal>
+                                </goals>
+                                <configuration>
+                                    <sourceDirs>
+                                        <sourceDir>src/main/kotlin</sourceDir>
+                                        <sourceDir>src/main/java</sourceDir>
+                                    </sourceDirs>
+                                    <annotationProcessorPaths>
+                                        <annotationProcessorPath>
+                                            <groupId>io.dagger.kapt</groupId>
+                                            <artifactId>${project.artifactId}-dagger-processor</artifactId>
+                                            <version>${project.version}</version>
+                                        </annotationProcessorPath>
+                                        <annotationProcessorPath>
+                                            <groupId>com.palantir.javapoet</groupId>
+                                            <artifactId>javapoet</artifactId>
+                                            <version>0.14.0</version>
+                                        </annotationProcessorPath>
+                                        <annotationProcessorPath>
+                                            <groupId>com.github.javaparser</groupId>
+                                            <artifactId>javaparser-core</artifactId>
+                                            <version>3.28.0</version>
+                                        </annotationProcessorPath>
+                                    </annotationProcessorPaths>
+                                    <includeCompileClasspath>true</includeCompileClasspath>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

@@ -1,0 +1,101 @@
+"""
+Checks of a module made from the kotlin template, on the Dang entrypoint
+generated into it, driven through the CLI of the engine that runs them. kapt
+runs the annotation processor on stubs of the Kotlin sources, so a pass proves
+the template's Kotlin version too.
+"""
+type KotlinChecks {
+  let appName: String! = "kotlin-app"
+  let appPath: String! = ".dagger/modules/e2e/out/kotlin-app"
+  let sourcePath: String! = "src/main/kotlin/io/dagger/modules/kotlinapp/KotlinApp.kt"
+  let playgroundRoot: String! = "/work"
+
+  let assert(condition: Boolean!, message: String!): Void {
+    if (condition == false) { raise message }
+    null
+  }
+
+  let generated(ws: Workspace!): Workspace! {
+    javaSdk(template: "kotlin").generateScope(ws.withWorkdir(appPath), isModule: true, name: appName, clients: [])
+  }
+
+  """
+  A container with the CLI of the engine's release, and a git workspace that
+  holds the module at app/.
+  """
+  let playground(app: Directory!): Container! {
+    container
+      .from("registry.dagger.io/engine:" + (version.split("+")[0] ?? version))
+      .withoutEntrypoint
+      .withDirectory(playgroundRoot + "/app", app)
+      .withWorkdir(playgroundRoot)
+      .withExec(["git", "init", "--quiet"])
+  }
+
+  let cli(ctr: Container!, args: [String!]!): Container! {
+    ctr.withExec(["dagger"] + args, experimentalPrivilegedNesting: true, expect: ReturnType.ANY)
+  }
+
+  """
+  Call a function of the module and compare what it prints.
+  """
+  let assertCall(pg: Container!, args: [String!]!, want: String!): Void {
+    let called = cli(pg, ["-m", "app", "call"] + args)
+    let got = called.stdout.trimSpace
+    assert(
+      called.exitCode == 0 and got == want,
+      "dagger call " + args.join(" ") + ": want " + JSON.encode(want) + ", got " + JSON.encode(got) +
+        " (exit code " + JSON.encode(called.exitCode) + ")\n" + called.stderr,
+    )
+  }
+
+  """
+  The template's module lists its KDoc as descriptions, and its calls take a
+  nullable parameter as an optional argument, return a data class whose
+  properties are fields and whose function runs on them, and take and return
+  an enum.
+  """
+  pub templateCheck(ws: Workspace!): Void @check {
+    let pg = playground(generated(ws).directory("/" + appPath))
+    let listed = cli(pg, ["-m", "app", "functions"])
+    assert(
+      listed.exitCode == 0 and listed.stdout.contains("Greets someone.") and listed.stdout.contains("Builds a greeting."),
+      "dagger functions did not list the KDoc of the module's functions:\n" + listed.stdout + listed.stderr,
+    )
+    assertCall(pg, ["hello", "--name", "World"], "Hello, World!")
+    assertCall(pg, ["hello", "--name", "World", "--nickname", "Bob"], "Hello, Bob!")
+    assertCall(pg, ["greeting", "--name", "World", "--mood", "CALM", "text"], "Hi, World.")
+    assertCall(pg, ["greeting", "--name", "World", "--mood", "CHEERFUL", "mood"], "CHEERFUL")
+    assertCall(pg, ["greeting", "--name", "World", "--mood", "CHEERFUL", "shout"], "HELLO, WORLD!")
+    null
+  }
+
+  """
+  Generation refuses a suspend function, and the processor names it in the
+  build's output.
+  """
+  pub suspendCheck(ws: Workspace!): Void @check {
+    let scaffolded = generated(ws)
+    let source = "/" + appPath + "/" + sourcePath
+    let suspending = scaffolded.withNewFile(source, scaffolded.file(source).contents.replace("  fun hello(", "  suspend fun hello("))
+    let refused = javaSdk
+      .generateScope(suspending, isModule: true, name: appName, clients: [])
+      .cwd rescue { err: Error => "refused: " + err.message }
+    assert(refused.hasPrefix("refused: "), "generation accepted a suspend function")
+
+    let built = container
+      .from("maven:3.9.9-eclipse-temurin-21-alpine@sha256:4cbb8bf76c46b97e028998f2486ed014759a8e932480431039bdb93dffe6813e")
+      .withoutEntrypoint
+      .withMountedCache("/root/.m2", cacheVolume("e2e-maven-m2"))
+      .withDirectory("/module", suspending.directory("/" + appPath), exclude: ["**/target/**"])
+      .withWorkdir("/module")
+      .withExec(["mvn", "compile", "-Ddagger.proc=full", "--no-transfer-progress"], expect: ReturnType.ANY)
+    assert(
+      built.exitCode != 0 and built.stdout.contains(
+        "The method io.dagger.modules.kotlinapp.KotlinApp#hello is a Kotlin suspend function, which the Java SDK does not support.",
+      ),
+      "the build did not name the suspend function:\n" + built.stdout,
+    )
+    null
+  }
+}

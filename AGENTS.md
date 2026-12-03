@@ -35,3 +35,12 @@ pattern runs all of these checks.
 
 Judge a check by `dagger check`, never by `dagger call <check>`: on
 v1.0.0-beta.18, `dagger call` exits 0 when the check fails.
+
+## Release
+
+Bump `kotlin.version` in `templates/kotlin/pom.xml` to the latest Kotlin
+release. Ship the SDK release only when the Kotlin checks pass:
+
+```sh
+dagger check -m .dagger/modules/e2e kotlin:template-check kotlin:suspend-check
+```
