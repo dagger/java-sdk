@@ -202,6 +202,8 @@ Container same = core(session).container().from("alpine:3.22"); // an io.dagger.
 `Dagger.dag()` returns that `io.dagger.client.Session`, which has no API of
 its own. The hand-written runtime stays in `io.dagger.client`: `Dagger`,
 `Session` and the exceptions under `io.dagger.client.exception`.
+`io.dagger.client.Version`, the engine version the SDK was generated for, is
+generated into the vendored SDK, not into core.
 
 ### Upgrade a module written against `dag()`
 
@@ -372,6 +374,28 @@ Dagger starts uses the session in its environment instead.
 The project builds with `mvn package` and no engine. Its `pom.xml` decides how
 to package the program. The SDK logs through SLF4J and adds no backend for it:
 add one, such as `slf4j-simple`, to see the session's progress.
+
+## Libraries on Maven Central
+
+A Dagger engine release publishes two libraries, built by `libraries.dist` of
+this module, at the release's version without the `v`:
+
+- `io.dagger:dagger-java-sdk`, the SDK library: `io.dagger.client`, its
+  exceptions and the module annotations.
+- `io.dagger:dagger-clients-core`, the core API of that release, which requires
+  `dagger-java-sdk` at exactly the same version.
+
+A program that calls only the core API depends on `dagger-clients-core`:
+
+```xml
+<dependency>
+    <groupId>io.dagger</groupId>
+    <artifactId>dagger-clients-core</artifactId>
+    <version>1.0.0-beta.32</version>
+</dependency>
+```
+
+A module, and a project with clients, keep the vendored SDK.
 
 ## Collections
 

@@ -37,7 +37,7 @@ public class CodegenVisitor implements SchemaVisitor {
     this.objectVisitor =
         new ObjectVisitor(schema, registry, entryPoint, descriptor, targetDirectory, encoding);
     this.interfaceVisitor = new InterfaceVisitor(schema, registry, targetDirectory, encoding);
-    this.versionVisitor = new VersionVisitor(registry.targetPackage(), targetDirectory, encoding);
+    this.versionVisitor = new VersionVisitor("io.dagger.client", targetDirectory, encoding);
     this.idAbleVisitor = new IDAbleVisitor(schema, registry, targetDirectory, encoding);
   }
 

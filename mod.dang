@@ -46,90 +46,12 @@ type Mod {
   let clientVersion: String!
 
   """
-  The shared local Maven repository.
-
-  Mounted LOCKED, not shared: seeding it from the committed prebuilt repository
-  is a plain recursive copy, and two generations running at once race on it —
-  `cp: cannot create directory ...: File exists`. Generating two Java modules
-  concurrently is ordinary, so the mount serializes rather than the callers.
-  """
-  let mavenRepo: CacheVolume! { cacheVolume("sdk-java-maven-m2") }
-
-  """
-  Maven container used for codegen (pinned digest, matches the builtin runtime).
-  """
-  let mvn: Container! {
-    container.from("maven:3.9.9-eclipse-temurin-21-alpine@sha256:4cbb8bf76c46b97e028998f2486ed014759a8e932480431039bdb93dffe6813e")
-  }
-
-  """
-  The vendored Java SDK Maven reactor shipped with this module.
-  """
-  let sdkSourceDir: Directory! { currentModule.source.directory("sdk") }
-
-  """
-  Vendor the Java SDK as buildable source for a module:
-    src/main/java        the hand-written SDK library
-    src/processor/java   the annotation processor that generates the entrypoint
-    src/processor/resources/META-INF/services/...Processor
-  The returned directory is dropped at <module>/sdk.
-  """
-  let prebuiltCodegenRepo: String! { "prebuilt/m2" }
-
-  let prebuiltCodegenPlugin: String! { "prebuilt/dagger-codegen-maven-plugin.jar" }
-
-  """
-  A maven container with the codegen plugin available in the local repository.
-
-  Fast path: when the packager module has committed the plugin's local Maven
-  repository under prebuilt/m2, drop it into ~/.m2/repository with a plain copy —
-  no maven invocation. Otherwise fall back to installing a committed plugin jar,
-  and finally to compiling the plugin from the vendored sources.
-  """
-  let codegenBase(introspectionJSON: File!): Container! {
-    let base = mvn
-      .withoutEntrypoint
-      .withMountedCache("/root/.m2", mavenRepo, sharing: CacheSharingMode.LOCKED)
-      .withMountedFile("/schema.json", introspectionJSON)
-      .withDirectory("/dagger-io", sdkSourceDir)
-      .withWorkdir("/dagger-io")
-
-    if (currentModule.source.exists(prebuiltCodegenRepo + "/io/dagger")) {
-      base
-        .withDirectory("/prebuilt-m2", currentModule.source.directory(prebuiltCodegenRepo))
-        .withExec(["sh", "-c", "mkdir -p /root/.m2/repository && cp -r /prebuilt-m2/. /root/.m2/repository/"])
-    } else if (currentModule.source.exists(prebuiltCodegenPlugin)) {
-      base
-        .withMountedFile("/codegen-plugin.jar", currentModule.source.file(prebuiltCodegenPlugin))
-        .withExec(["mvn", "install:install-file", "-Dfile=/dagger-io/pom.xml", "-Dpackaging=pom", "-DpomFile=/dagger-io/pom.xml", "--no-transfer-progress"])
-        .withExec(["mvn", "install:install-file", "-Dfile=/codegen-plugin.jar", "-DpomFile=/dagger-io/dagger-codegen-maven-plugin/pom.xml", "--no-transfer-progress"])
-    } else {
-      base.withExec(["mvn", "--projects", "dagger-codegen-maven-plugin", "--also-make", "install", "-T1C", "-Dmaven.test.skip=true", "-Dfmt.skip=true", "--no-transfer-progress"])
-    }
-  }
-
-  """
-  Build and install the SDK + annotation processor jars, returning the maven
-  container.
-
-  Uses install (rather than generate-sources) so the compiled jars land in the
-  local Maven repository — the dagger-prebuilt-sdk pom profile compiles the
-  entrypoint against them instead of recompiling the vendored SDK sources. Jars
-  are installed under a per-module version so modules that resolve to different
-  schemas (different dependencies, or a different engine) never share a Maven
-  coordinate; the codegen plugin keeps its own fixed version and resolves from the
-  prebuilt repo. Cached across a module's own edits.
+  The SDK built for the module: generated from its plan when it has clients,
+  for the engine it runs on.
   """
   let sdkBuilt(introspectionJSON: File!, name: String!): Container! {
-    let versioned = codegenBase(introspectionJSON)
-      .withExec(["mvn", "versions:set", "-DnewVersion=" + name, "-DgenerateBackupPoms=false", "--no-transfer-progress"])
-    let planned = if (clients.length == 0) {
-      versioned
-    } else {
-      versioned.withMountedDirectory("/plan", generationPlan(introspectionJSON))
-    }
-    let input = if (clients.length == 0) { "-Ddaggerengine.schema=/schema.json" } else { "-Ddaggerengine.plan=/plan" }
-    planned.withExec(["mvn", "--projects", "dagger-java-sdk,dagger-java-annotation-processor", "--also-make", "install", input, "-Ddaggerengine.version=" + engineVersion, "-Dmaven.test.skip=true", "-Dfmt.skip=true", "--no-transfer-progress"])
+    let plan = if (clients.length == 0) { null } else { generationPlan(introspectionJSON) }
+    sdkCodegen(introspectionJSON, name, plan, engineVersion)
   }
 
   """
@@ -222,6 +144,7 @@ type Mod {
     let built = sdkBuilt(introspectionJSON, name)
     directory
       .withDirectory("src/main/java", built.directory("/dagger-io/dagger-java-sdk/src/main/java"))
+      .withFile("src/main/java/" + versionPath, generatedPackages(introspectionJSON, name).file(versionPath))
       .withDirectory(
         "src/processor/java",
         built.directory("/dagger-io/dagger-java-annotation-processor/src/main/java"),
@@ -250,7 +173,7 @@ type Mod {
   The engine's core API, generated from the module's schema with the SDK.
   """
   let coreClient(introspectionJSON: File!, name: String!): Directory! {
-    clients.reduce(generatedPackages(introspectionJSON, name)) { core, client =>
+    clients.reduce(generatedPackages(introspectionJSON, name).withoutFile(versionPath)) { core, client =>
       core.withoutDirectory(clientPackagePath(client))
     }
   }
@@ -388,36 +311,7 @@ type Mod {
       "\n                    <name>!dagger.sdk.skip</name>" +
       "\n                </property>" +
       "\n            </activation>" +
-      "\n            <dependencyManagement>" +
-      "\n                <dependencies>" +
-      "\n                    <dependency>" +
-      "\n                        <groupId>io.opentelemetry</groupId>" +
-      "\n                        <artifactId>opentelemetry-bom</artifactId>" +
-      "\n                        <version>1.61.0</version>" +
-      "\n                        <type>pom</type>" +
-      "\n                        <scope>import</scope>" +
-      "\n                    </dependency>" +
-      "\n                </dependencies>" +
-      "\n            </dependencyManagement>" +
-      "\n            <dependencies>" +
-      sdkDependency("jakarta.json", "jakarta.json-api", "2.1.3", "") +
-      sdkDependency("jakarta.json.bind", "jakarta.json.bind-api", "3.0.1", "") +
-      sdkDependency("org.slf4j", "slf4j-api", "2.0.17", "") +
-      sdkDependency("io.opentelemetry", "opentelemetry-api", "", "") +
-      sdkDependency("io.opentelemetry", "opentelemetry-sdk", "", "") +
-      "\n                <dependency>" +
-      "\n                    <groupId>io.opentelemetry</groupId>" +
-      "\n                    <artifactId>opentelemetry-exporter-otlp</artifactId>" +
-      "\n                    <exclusions>" +
-      "\n                        <exclusion>" +
-      "\n                            <groupId>io.opentelemetry</groupId>" +
-      "\n                            <artifactId>opentelemetry-exporter-sender-okhttp</artifactId>" +
-      "\n                        </exclusion>" +
-      "\n                    </exclusions>" +
-      "\n                </dependency>" +
-      sdkDependency("io.opentelemetry", "opentelemetry-exporter-sender-jdk", "", "runtime") +
-      sdkDependency("org.eclipse", "yasson", "3.0.4", "runtime") +
-      "\n            </dependencies>" +
+      sdkDependencies +
       "\n            <build>" +
       "\n                <plugins>" +
       "\n                    <plugin>" +
@@ -443,15 +337,6 @@ type Mod {
       "\n            </build>" +
       "\n        </profile>" +
       "\n        <!-- /" + sdkProfileMarker + " -->"
-  }
-
-  let sdkDependency(groupId: String!, artifactId: String!, version: String!, scope: String!): String! {
-    "\n                <dependency>" +
-      "\n                    <groupId>" + groupId + "</groupId>" +
-      "\n                    <artifactId>" + artifactId + "</artifactId>" +
-      (if (version == "") { "" } else { "\n                    <version>" + version + "</version>" }) +
-      (if (scope == "") { "" } else { "\n                    <scope>" + scope + "</scope>" }) +
-      "\n                </dependency>"
   }
 
   """
@@ -762,3 +647,134 @@ type Mod {
     if (modPathArg == ".") { sub } else { modPathArg + "/" + sub }
   }
 }
+
+"""
+The shared local Maven repository.
+
+Mounted LOCKED, not shared: seeding it from the committed prebuilt repository
+is a plain recursive copy, and two generations running at once race on it —
+`cp: cannot create directory ...: File exists`. Generating two Java modules
+concurrently is ordinary, so the mount serializes rather than the callers.
+"""
+let mavenRepo: CacheVolume! = cacheVolume("sdk-java-maven-m2")
+
+"""
+Maven container used for codegen (pinned digest, matches the builtin runtime).
+"""
+let mvn: Container! = container.from("maven:3.9.9-eclipse-temurin-21-alpine@sha256:4cbb8bf76c46b97e028998f2486ed014759a8e932480431039bdb93dffe6813e")
+
+"""
+The vendored Java SDK Maven reactor shipped with this module.
+"""
+let sdkSourceDir: Directory! = currentModule.source.directory("sdk")
+
+let prebuiltCodegenRepo: String! = "prebuilt/m2"
+
+let prebuiltCodegenPlugin: String! = "prebuilt/dagger-codegen-maven-plugin.jar"
+
+"""
+A maven container with the codegen plugin available in the local repository.
+
+Fast path: when the packager module has committed the plugin's local Maven
+repository under prebuilt/m2, drop it into ~/.m2/repository with a plain copy —
+no maven invocation. Otherwise fall back to installing a committed plugin jar,
+and finally to compiling the plugin from the vendored sources.
+"""
+let codegenBase(introspectionJSON: File!): Container! {
+  let base = mvn
+    .withoutEntrypoint
+    .withMountedCache("/root/.m2", mavenRepo, sharing: CacheSharingMode.LOCKED)
+    .withMountedFile("/schema.json", introspectionJSON)
+    .withDirectory("/dagger-io", sdkSourceDir)
+    .withWorkdir("/dagger-io")
+
+  if (currentModule.source.exists(prebuiltCodegenRepo + "/io/dagger")) {
+    base
+      .withDirectory("/prebuilt-m2", currentModule.source.directory(prebuiltCodegenRepo))
+      .withExec(["sh", "-c", "mkdir -p /root/.m2/repository && cp -r /prebuilt-m2/. /root/.m2/repository/"])
+  } else if (currentModule.source.exists(prebuiltCodegenPlugin)) {
+    base
+      .withMountedFile("/codegen-plugin.jar", currentModule.source.file(prebuiltCodegenPlugin))
+      .withExec(["mvn", "install:install-file", "-Dfile=/dagger-io/pom.xml", "-Dpackaging=pom", "-DpomFile=/dagger-io/pom.xml", "--no-transfer-progress"])
+      .withExec(["mvn", "install:install-file", "-Dfile=/codegen-plugin.jar", "-DpomFile=/dagger-io/dagger-codegen-maven-plugin/pom.xml", "--no-transfer-progress"])
+  } else {
+    base.withExec(["mvn", "--projects", "dagger-codegen-maven-plugin", "--also-make", "install", "-T1C", "-Dmaven.test.skip=true", "-Dfmt.skip=true", "--no-transfer-progress"])
+  }
+}
+
+"""
+Build and install the SDK + annotation processor jars, returning the maven
+container.
+
+Uses install (rather than generate-sources) so the compiled jars land in the
+local Maven repository — the dagger-prebuilt-sdk pom profile compiles the
+entrypoint against them instead of recompiling the vendored SDK sources. Jars
+are installed under a per-module version so modules that resolve to different
+schemas (different dependencies, or a different engine) never share a Maven
+coordinate; the codegen plugin keeps its own fixed version and resolves from the
+prebuilt repo. Cached across a module's own edits.
+
+Generated from plan when one is given, else from introspectionJSON alone, for
+engineVersion, which decides nullability and Version.
+"""
+let sdkCodegen(introspectionJSON: File!, name: String!, plan: Directory, engineVersion: String!): Container! {
+  let versioned = codegenBase(introspectionJSON)
+    .withExec(["mvn", "versions:set", "-DnewVersion=" + name, "-DgenerateBackupPoms=false", "--no-transfer-progress"])
+  let planned = if (plan == null) {
+    versioned
+  } else {
+    versioned.withMountedDirectory("/plan", plan)
+  }
+  let input = if (plan == null) { "-Ddaggerengine.schema=/schema.json" } else { "-Ddaggerengine.plan=/plan" }
+  planned.withExec(["mvn", "--projects", "dagger-java-sdk,dagger-java-annotation-processor", "--also-make", "install", input, "-Ddaggerengine.version=" + engineVersion, "-Dmaven.test.skip=true", "-Dfmt.skip=true", "--no-transfer-progress"])
+}
+
+"""
+The engine version the SDK was generated for. Codegen writes it beside core,
+and it belongs to the library: CLISession reads it.
+"""
+let versionPath: String! = "io/dagger/client/Version.java"
+
+let sdkDependency(groupId: String!, artifactId: String!, version: String!, scope: String!): String! {
+  "\n                <dependency>" +
+    "\n                    <groupId>" + groupId + "</groupId>" +
+    "\n                    <artifactId>" + artifactId + "</artifactId>" +
+    (if (version == "") { "" } else { "\n                    <version>" + version + "</version>" }) +
+    (if (scope == "") { "" } else { "\n                    <scope>" + scope + "</scope>" }) +
+    "\n                </dependency>"
+}
+
+"""
+What the SDK library needs, at the versions the module templates' pom.xml
+pins: a plain project's SDK profile and the published library declare it.
+"""
+let sdkDependencies: String! = "\n            <dependencyManagement>" +
+  "\n                <dependencies>" +
+  "\n                    <dependency>" +
+  "\n                        <groupId>io.opentelemetry</groupId>" +
+  "\n                        <artifactId>opentelemetry-bom</artifactId>" +
+  "\n                        <version>1.61.0</version>" +
+  "\n                        <type>pom</type>" +
+  "\n                        <scope>import</scope>" +
+  "\n                    </dependency>" +
+  "\n                </dependencies>" +
+  "\n            </dependencyManagement>" +
+  "\n            <dependencies>" +
+  sdkDependency("jakarta.json", "jakarta.json-api", "2.1.3", "") +
+  sdkDependency("jakarta.json.bind", "jakarta.json.bind-api", "3.0.1", "") +
+  sdkDependency("org.slf4j", "slf4j-api", "2.0.17", "") +
+  sdkDependency("io.opentelemetry", "opentelemetry-api", "", "") +
+  sdkDependency("io.opentelemetry", "opentelemetry-sdk", "", "") +
+  "\n                <dependency>" +
+  "\n                    <groupId>io.opentelemetry</groupId>" +
+  "\n                    <artifactId>opentelemetry-exporter-otlp</artifactId>" +
+  "\n                    <exclusions>" +
+  "\n                        <exclusion>" +
+  "\n                            <groupId>io.opentelemetry</groupId>" +
+  "\n                            <artifactId>opentelemetry-exporter-sender-okhttp</artifactId>" +
+  "\n                        </exclusion>" +
+  "\n                    </exclusions>" +
+  "\n                </dependency>" +
+  sdkDependency("io.opentelemetry", "opentelemetry-exporter-sender-jdk", "", "runtime") +
+  sdkDependency("org.eclipse", "yasson", "3.0.4", "runtime") +
+  "\n            </dependencies>"

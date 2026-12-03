@@ -1,0 +1,96 @@
+"""
+The Java libraries a Dagger release publishes to Maven Central:
+io.dagger:dagger-java-sdk, the SDK library, and io.dagger:dagger-clients-core,
+the core client generated from the release's API, which requires the library
+at exactly its own version.
+"""
+type Libraries {
+  """
+  A Maven repository tree with each library's jar, sources jar, javadoc jar
+  and pom, unsigned.
+  """
+  pub dist(
+    """
+    The release version, without a leading v.
+    """
+    version: String!,
+    """
+    The introspection schema of the release's API.
+    """
+    schema: File!,
+  ): Directory! {
+    let generated = sdkCodegen(schema, "libraries", null, "v" + version)
+      .directory("/dagger-io/dagger-java-sdk/target/generated-sources/dagger")
+    let coreDependency = "\n    <dependencies>" +
+      "\n        <dependency>" +
+      "\n            <groupId>io.dagger</groupId>" +
+      "\n            <artifactId>dagger-java-sdk</artifactId>" +
+      "\n            <version>[" + version + "]</version>" +
+      "\n        </dependency>" +
+      "\n    </dependencies>"
+    let projects = directory
+      .withNewFile(
+        "pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>io.dagger</groupId><artifactId>libraries</artifactId>" +
+          "<version>" + version + "</version><packaging>pom</packaging>" +
+          "<modules><module>dagger-java-sdk</module><module>dagger-clients-core</module></modules></project>\n",
+      )
+      .withNewFile("dagger-java-sdk/pom.xml", pom("dagger-java-sdk", "Dagger Java SDK", "Call the Dagger API from Java: the session, the query builder and the module annotations.", version, sdkDependencies))
+      .withDirectory("dagger-java-sdk/src/main/java", sdkSourceDir.directory("dagger-java-sdk/src/main/java"))
+      .withFile("dagger-java-sdk/src/main/java/" + versionPath, generated.file(versionPath))
+      .withNewFile("dagger-clients-core/pom.xml", pom("dagger-clients-core", "Dagger core client for Java", "The Dagger core API, generated for the engine release of the same version.", version, coreDependency))
+      .withDirectory("dagger-clients-core/src/main/java", generated.withoutFile(versionPath))
+    mvn
+      .withoutEntrypoint
+      .withMountedCache("/root/.m2", mavenRepo, sharing: CacheSharingMode.LOCKED)
+      .withDirectory("/libraries", projects)
+      .withWorkdir("/libraries")
+      .withExec([
+        "mvn", "package",
+        "org.apache.maven.plugins:maven-source-plugin:3.3.1:jar-no-fork",
+        "org.apache.maven.plugins:maven-javadoc-plugin:3.11.2:jar",
+        "-Ddoclint=none", "--no-transfer-progress",
+      ])
+      .withExec(["sh", "-ec", "for a in dagger-java-sdk dagger-clients-core; do d=/dist/io/dagger/$a/$1; mkdir -p $d; cp $a/pom.xml $d/$a-$1.pom; cp $a/target/$a-$1.jar $a/target/$a-$1-sources.jar $a/target/$a-$1-javadoc.jar $d/; done", "-", version])
+      .directory("/dist")
+  }
+
+  """
+  Compile a class against each library alone, resolved from dist in a Maven
+  repository that holds nothing else of Dagger.
+  """
+  pub check(dist: Directory!): Void {
+    let version = (dist.directory("io/dagger/dagger-clients-core").entries[0] ?? "").trimSuffix("/")
+    consumer(dist, version, "dagger-clients-core", "import static io.dagger.client.modules.core.Core.core;\nclass Check { Object container() { return core().container(); } }\n")
+    consumer(dist, version, "dagger-java-sdk", "class Check { io.dagger.client.Session session; }\n")
+    null
+  }
+
+  let consumer(dist: Directory!, version: String!, artifact: String!, source: String!): Void {
+    mvn
+      .withoutEntrypoint
+      .withDirectory("/dist", dist)
+      .withNewFile(
+        "/check/pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>check</groupId><artifactId>check</artifactId><version>0</version>" +
+          "<properties><maven.compiler.release>17</maven.compiler.release></properties>" +
+          "<repositories><repository><id>dist</id><url>file:///dist</url></repository></repositories>" +
+          "<dependencies><dependency><groupId>io.dagger</groupId><artifactId>" + artifact + "</artifactId>" +
+          "<version>" + version + "</version></dependency></dependencies></project>\n",
+      )
+      .withNewFile("/check/src/main/java/Check.java", source)
+      .withWorkdir("/check")
+      .withExec(["mvn", "compile", "-Dmaven.repo.local=/m2", "--no-transfer-progress"])
+      .sync
+    null
+  }
+
+  let pom(artifactId: String!, name: String!, description: String!, version: String!, dependencies: String!): String! {
+    currentModule.source.file("libraries/pom.xml.tmpl").contents
+      .replace("@artifactId@", artifactId)
+      .replace("@version@", version)
+      .replace("@name@", name)
+      .replace("@description@", description)
+      .replace("@dependencies@", dependencies)
+  }
+}
