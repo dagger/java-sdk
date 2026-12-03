@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -274,8 +275,94 @@ class KotlinProcessingTest {
     assertThat(entrypoint()).doesNotContain("parentFields");
   }
 
+  /** kapt's stub of {@code suspend fun later(name: String): String}. */
   @Test
-  void aSuspendFunctionIsRefusedByName() {
+  void aSuspendFunctionIsCalledWithAContinuationAndAwaited() throws Exception {
+    Map<String, String> stdlib =
+        Map.of(
+            "Continuation",
+            """
+            package kotlin.coroutines;
+            public interface Continuation<T> {
+              CoroutineContext getContext();
+              void resumeWith(Object result);
+            }
+            """,
+            "CoroutineContext",
+            "package kotlin.coroutines; public interface CoroutineContext {}",
+            "EmptyCoroutineContext",
+            """
+            package kotlin.coroutines;
+            public final class EmptyCoroutineContext implements CoroutineContext {
+              public static final EmptyCoroutineContext INSTANCE = null;
+            }
+            """,
+            "ResultKt",
+            "package kotlin; public final class ResultKt { public static void throwOnFailure(Object r) {} }",
+            "IntrinsicsKt",
+            """
+            package kotlin.coroutines.intrinsics;
+            public final class IntrinsicsKt {
+              public static Object getCOROUTINE_SUSPENDED() { return null; }
+            }
+            """);
+    String main =
+        """
+        package demo;
+
+        @io.dagger.module.annotation.Object()
+        public final class Main {
+          @io.dagger.module.annotation.Function()
+          public final java.lang.Object later(
+              java.lang.String name,
+              kotlin.coroutines.Continuation<? super java.lang.String> $completion) {
+            return null;
+          }
+
+          @io.dagger.module.annotation.Function()
+          public final java.lang.Object count(
+              kotlin.coroutines.Continuation<? super java.lang.Long> $completion) {
+            return null;
+          }
+
+          @io.dagger.module.annotation.Function()
+          public final java.lang.Object ratio(
+              kotlin.coroutines.Continuation<? super java.lang.Double> $completion) {
+            return null;
+          }
+
+          @io.dagger.module.annotation.Function()
+          public final java.lang.Object ready(
+              kotlin.coroutines.Continuation<? super java.lang.Boolean> $completion) {
+            return null;
+          }
+        }
+        """;
+
+    Map<String, String> sources = new HashMap<>(stdlib);
+    sources.put("Main", main);
+
+    assertThat(process(sources))
+        .contains("function(\"later\", typeDef.withKind(TypeDefKind.STRING_KIND))")
+        .contains(".withArg(\"name\", typeDef.withKind(TypeDefKind.STRING_KIND))")
+        .contains("function(\"count\", typeDef.withKind(TypeDefKind.INTEGER_KIND))")
+        .contains("function(\"ratio\", typeDef.withKind(TypeDefKind.FLOAT_KIND))")
+        .contains("function(\"ready\", typeDef.withKind(TypeDefKind.BOOLEAN_KIND))")
+        .doesNotContain("completion");
+    assertThat(entrypoint())
+        .contains("Object res_value = obj.later(name, new Continuation<Object>() {")
+        .doesNotContain("import io.dagger.module.annotation.Object;")
+        .contains("ResultKt.throwOnFailure(result);")
+        .contains("if (res_value != IntrinsicsKt.getCOROUTINE_SUSPENDED()) {")
+        .contains("String res = (String) ModuleDispatcher.await(res_future);")
+        .contains("Object res = (Object) ModuleDispatcher.await(res_future);")
+        .doesNotContain("int res = (int)")
+        .doesNotContain("float res = (float)");
+  }
+
+  /** Only the last parameter of a suspend function is its Continuation. */
+  @Test
+  void aContinuationThatIsNotTheLastParameterStaysAParameter() {
     String continuation = "package kotlin.coroutines; public interface Continuation<T> {}";
     String main =
         """
@@ -284,7 +371,8 @@ class KotlinProcessingTest {
         @io.dagger.module.annotation.Object()
         public final class Main {
           @io.dagger.module.annotation.Function()
-          public final Object release(kotlin.coroutines.Continuation<? super String> $completion) {
+          public final java.lang.String hold(
+              kotlin.coroutines.Continuation<java.lang.String> callback, java.lang.String name) {
             return null;
           }
         }
@@ -292,9 +380,7 @@ class KotlinProcessingTest {
 
     assertThatThrownBy(() -> process(Map.of("Continuation", continuation, "Main", main)))
         .rootCause()
-        .hasMessage(
-            "The method demo.Main#release is a Kotlin suspend function, which the Java SDK does"
-                + " not support. Make it a regular function.");
+        .hasMessageContaining("Continuation<java");
   }
 
   private String process(Map<String, String> sources) throws IOException, URISyntaxException {

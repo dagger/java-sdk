@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -418,6 +419,36 @@ class ModuleDispatcherTest {
     assertThat(fields.get("text").convert()).isEqualTo("\"hi\"");
     assertThat(fields.get("length").convert()).isEqualTo("2");
     assertThat(fields.get("tags").convert()).isEqualTo("[\"a\"]");
+  }
+
+  @Test
+  void awaitReturnsTheResultOfASuspendFunction() throws Exception {
+    assertThat(ModuleDispatcher.await(CompletableFuture.completedFuture("done"))).isEqualTo("done");
+  }
+
+  @Test
+  void awaitRethrowsTheExceptionOfASuspendFunctionAsItIs() {
+    IllegalStateException failure = new IllegalStateException("boom");
+
+    assertThatThrownBy(() -> ModuleDispatcher.await(CompletableFuture.failedFuture(failure)))
+        .isSameAs(failure);
+  }
+
+  /** reportFailure reports a DaggerQueryException, which is checked, as an API error. */
+  @Test
+  void awaitRethrowsACheckedExceptionOfASuspendFunctionAsItIs() {
+    Exception failure = new java.io.IOException("unreachable");
+
+    assertThatThrownBy(() -> ModuleDispatcher.await(CompletableFuture.failedFuture(failure)))
+        .isSameAs(failure);
+  }
+
+  @Test
+  void awaitRethrowsTheErrorOfASuspendFunctionAsItIs() {
+    AssertionError failure = new AssertionError("broken");
+
+    assertThatThrownBy(() -> ModuleDispatcher.await(CompletableFuture.failedFuture(failure)))
+        .isSameAs(failure);
   }
 
   @Test

@@ -402,13 +402,13 @@ The processor reads Kotlin through kapt's stubs:
   same way when a function takes it as an argument, alone or in a list, and
   when it is a property of another rebuilt object. A public `var` declared in
   the class body gets its value back through its setter.
+- A `suspend` function runs with an empty coroutine context, so with no `Job`
+  and no dispatcher of its own, and the call waits for its result.
 
 Kotlin features the SDK does not support:
 
 - A default parameter value, such as `times: Int = 2`: kapt drops it, so the
   argument is required. Declare the default with `@Default("2")` too.
-- A `suspend` function: generation fails and names the function. Make it a
-  regular function.
 - A data class as a property of an object that the entrypoint does not
   rebuild, such as the module's main object: JSON-B reads that main object
   without its constructor, and the data class with it. A data class without a
