@@ -206,6 +206,44 @@ class DangEntrypointRendererTest {
                 + " \"a \\\"quoted\\\" \\\\ description\\nover two lines\")");
   }
 
+  @Test
+  void theModuleDescriptionIsTheDescriptionMember() {
+    assertThat(DangEntrypointRenderer.render(module(), "demo", CLIENT_VERSION))
+        .contains(
+            String.join(
+                "\n",
+                "    ]",
+                "  }",
+                "",
+                "  pub description: String! {",
+                "    \"A demo module\"",
+                "  }",
+                "",
+                "  # The jar every call runs"));
+  }
+
+  /** The engine fails the module's load when description returns anything but a String. */
+  @Test
+  void aModuleWithoutADescriptionDeclaresNoDescriptionMember() {
+    for (String description : new String[] {null, "", " "}) {
+      assertThat(
+              DangEntrypointRenderer.render(
+                  new ModuleInfo(description, new ObjectInfo[0], Map.of()), "demo", CLIENT_VERSION))
+          .doesNotContain("pub description");
+    }
+  }
+
+  @Test
+  void theModuleDescriptionIsEscaped() {
+    assertThat(
+            DangEntrypointRenderer.render(
+                new ModuleInfo(
+                    "a \"quoted\" \\ ${module}\nover two lines", new ObjectInfo[0], Map.of()),
+                "demo",
+                CLIENT_VERSION))
+        .contains("    \"a \\\"quoted\\\" \\\\ ${module}\\nover two lines\"\n");
+  }
+
   private static String renderFunction(String cache) {
     FunctionInfo fn =
         new FunctionInfo(
