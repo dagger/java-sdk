@@ -10,10 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Renders the module's Dang entrypoint: the {@link ModuleInfo} that {@code register()} sends to the
- * engine at run time, as static {@code types}, and a {@code call} that runs the generated {@code
- * Entrypoint} in {@code engine-call} mode, declaring the engine release its bindings target on the
- * process it starts. Both backends must describe the same schema.
+ * Renders the module's Dang entrypoint: the {@link ModuleInfo} as static {@code types}, and a
+ * {@code call} that runs the generated {@code Entrypoint} in {@code engine-call} mode, declaring
+ * the engine release its bindings target on the process it starts.
  */
 final class DangEntrypointRenderer {
 
@@ -173,8 +172,8 @@ final class DangEntrypointRenderer {
           .append(Dang.indent(renderFunction(object, object.constructor().get()), 4))
           .append("\n  )");
     } else if (DaggerModuleAnnotationProcessor.areSimilar(object.name(), moduleName)) {
-      // The engine finds a module's entry object by its constructor, and the legacy runtime
-      // never declared one for an object without constructor arguments.
+      // The engine finds a module's entry object by its constructor, which an object without
+      // constructor arguments does not declare.
       b.append("\n  .withConstructor(function(\"\", typeDef.withObject(")
           .append(Dang.quote(object.name()))
           .append(")))");

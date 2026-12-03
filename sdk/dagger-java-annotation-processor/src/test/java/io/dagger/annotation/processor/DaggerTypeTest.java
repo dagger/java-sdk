@@ -13,9 +13,8 @@ class DaggerTypeTest {
   void optionalObjectReturnsAreRegisteredAsOptionalAndUnwrappedForSerialization() {
     DaggerType type = declared("java.util.Optional<io.dagger.client.modules.core.Container>");
 
-    assertThat(type.toDaggerTypeDef().toString())
-        .isEqualTo(
-            "io.dagger.client.modules.core.Core.core().typeDef().withObject(\"Container\").withOptional(true)");
+    assertThat(type.toDangTypeDef())
+        .isEqualTo("typeDef.withObject(\"Container\").withOptional(true)");
     assertThat(type.toJavaType().toString())
         .isEqualTo("java.util.Optional<io.dagger.client.modules.core.Container>");
     assertThat(type.valueForSerialization("result").toString()).isEqualTo("result.orElse(null)");
@@ -25,8 +24,7 @@ class DaggerTypeTest {
   void nonOptionalReturnsSerializeAsThemselves() {
     DaggerType type = declared("io.dagger.client.modules.core.Container");
 
-    assertThat(type.toDaggerTypeDef().toString())
-        .isEqualTo("io.dagger.client.modules.core.Core.core().typeDef().withObject(\"Container\")");
+    assertThat(type.toDangTypeDef()).isEqualTo("typeDef.withObject(\"Container\")");
     assertThat(type.valueForSerialization("result").toString()).isEqualTo("result");
   }
 
@@ -46,9 +44,8 @@ class DaggerTypeTest {
             false,
             false);
 
-    assertThat(DaggerType.of(field.type()).toDaggerTypeDef().toString())
-        .isEqualTo(
-            "io.dagger.client.modules.core.Core.core().typeDef().withObject(\"Container\").withOptional(true)");
+    assertThat(DaggerType.of(field.type()).toDangTypeDef())
+        .isEqualTo("typeDef.withObject(\"Container\").withOptional(true)");
   }
 
   private static DaggerType declared(String typeName) {

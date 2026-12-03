@@ -10,12 +10,9 @@ generated when the engine loads the module**. The module builds with a plain
 
 > This repository owns both halves of the Java SDK. The root Dang module
 > (`main.dang` / `mod.dang`) owns code generation and scaffolding, and runs when
-> the engine asks it to generate a scope. A new module runs on a **Dang
+> the engine asks it to generate a scope. A module runs on a **Dang
 > entrypoint** generated into it: the engine reads the module's types from it
-> without building the module, and builds the jar only to call a function. A
-> module generated before the entrypoint keeps the build/package-only Dang
-> module under `runtime/`, referenced as `github.com/dagger/java-sdk/runtime`,
-> until it moves to the entrypoint.
+> without building the module, and builds the jar only to call a function.
 
 > [!IMPORTANT]
 > This SDK needs an engine `v1.0.0-beta.26` or later. On an older engine,
@@ -80,11 +77,7 @@ dagger module init java --name my-module --template empty
 ```
 
 `--template` picks a starter under `templates/`: `default` (a small working
-module), `empty` (a bare object class), or `legacy`. `--lock` records, for a
-module on the runtime, the commit each git client resolved to as a pin in its
-manifest; without it a client added at a branch or tag keeps following it. A
-client of a module on the entrypoint always loads the commit it was generated
-against.
+module), `empty` (a bare object class), or `legacy`.
 
 Because everything is committed and the pom defaults `dagger.proc=none`, a
 plain `mvn package` runs no annotation processor: it compiles the committed
@@ -118,35 +111,55 @@ scope for it.
 `dagger generate` writes the module's types into
 `src/generated/dang/entrypoint/main.dang`, so `dagger functions` lists them
 without a build. A call builds the jar with Maven from the module directory, in
-the images the runtime pins, and runs it once per call with the request on
+the images `runtime/images` pins, and runs it once per call with the request on
 standard input. The dispatch is the switch the annotation processor generates in
 `Entrypoint.java`; a failed function's error reaches the caller with its text.
 
-The `dangEntrypoint` setting picks the entrypoint or the runtime:
+Every module runs on the entrypoint. The `dangEntrypoint` setting has no effect
+when `true`, and generation refuses `false`. The `lock` setting has no effect.
 
-- Unset, a new module gets the entrypoint, and an existing module keeps what it
-  has.
-- `true` moves an existing module to the entrypoint.
-- `false` keeps a module on `github.com/dagger/java-sdk/runtime`. A module on
-  the entrypoint refuses it; remove `[entrypoint]` from its
-  `dagger-module.toml` to move it back.
+A module calls other modules through its [clients](#module-clients). Its
+`dagger-module.toml` holds its name and the entrypoint only, so generation
+refuses a manifest setting it would drop, such as `include`.
 
-Set it on one module's scope in `dagger.toml`, or under
-`[modules.java-sdk.settings]` for every Java module of the workspace:
+`@Function(cache = ...)` sets a function's cache policy: `"never"`,
+`"session"`, or a duration such as `"10m"` after which the result is computed
+again.
 
-```toml
-[sdks.java.scopes."path/to/module".settings]
-dangEntrypoint = true
-```
+### Move a module off the runtime
 
-A module on the entrypoint calls other modules through its
-[clients](#module-clients). Its `dagger-module.toml` holds its name and the
-entrypoint only, so generation refuses a manifest setting it would drop, such
-as `include`.
+The build/package-only runtime `github.com/dagger/java-sdk/runtime` is removed.
+A module whose `dagger-module.toml` names it without a version, or at a branch,
+resolves to a commit without the runtime and fails to load. The error says to
+set `dangEntrypoint = true` and run `dagger generate`. A module that names it
+at a tag or a commit, such as `github.com/dagger/java-sdk/runtime@v1.6.0`,
+resolves to that version's runtime, which still loads.
 
-`@Function(cache = ...)` sets a function's cache policy on either path:
-`"never"`, `"session"`, or a duration such as `"10m"` after which the result is
-computed again.
+`dagger generate` moves a module to the entrypoint when its runtime source is
+`github.com/dagger/java-sdk/runtime`, with or without a version, or the
+engine's builtin `java`. Generation refuses any other runtime source, such as a
+local path or a fork, with `dagger-module.toml has settings a Dang entrypoint
+cannot carry (runtime): remove them`. To move such a module, set its runtime
+source to `github.com/dagger/java-sdk/runtime` first.
+
+Generation refuses a dependency that no client covers, so add the clients
+first.
+
+1. Run `dagger module client add <module-ref>` for each `[[dependencies]]`
+   entry of the module.
+2. In a workspace that pins an older release of this SDK, set
+   `dangEntrypoint = true` on the module's scope in `dagger.toml`. An older
+   release keeps a module on the runtime unless the setting is `true`. The
+   current release moves the module with the setting unset, and refuses only
+   `false`:
+
+   ```toml
+   [sdks.java.scopes."path/to/module".settings]
+   dangEntrypoint = true
+   ```
+
+3. Run `dagger generate`.
+4. Commit the files `dagger generate` writes.
 
 ### The engine release a module targets
 
@@ -181,8 +194,7 @@ A change to a function's body alone generates the same entrypoint, so the call
 runs the new code. `dagger generate` writes the stale files again. With
 `vendorSdkJar`, the build compiles against the vendored jar, which has no
 annotation processor, so only the first check applies. `dagger functions` reads
-the committed `main.dang` and checks nothing. A module on the runtime gets
-neither check.
+the committed `main.dang` and checks nothing.
 
 ## The core API
 
@@ -305,25 +317,6 @@ then, module code that calls it through the client does not compile, and
 generation fails. Add the function and run `dagger generate` twice before you
 call it through the client.
 
-### Clients on the runtime
-
-On the runtime (`dangEntrypoint = false`), the client set becomes the module's
-dependency set instead. Each client is recorded in the manifest the module has —
-`dagger-module.toml`, or the `dagger.json` of a pre-1.0 module — and its types
-are generated into the core package, so module code reaches it through
-`core()`, as `core().clientDep()`. A client that is removed is dropped from
-both.
-
-> [!WARNING]
-> On the runtime, the client set is the *whole* dependency set. A module that
-> recorded dependencies before this interface existed has no clients recorded
-> for them, so the first `dagger generate` drops them. Re-register each one
-> first:
->
-> ```sh
-> dagger module client add <module-ref>
-> ```
-
 ## Clients in a plain Maven project
 
 A plain Maven project, a `pom.xml` with no `dagger-module.toml`, calls modules
@@ -408,11 +401,16 @@ receiver keeps the collection's base; a new instance starts its own.
 
 ## Pre-1.0 modules
 
-A module configured by `dagger.json` is migrated the first time it is generated:
-its contents move into a `dagger-module.toml` and the `dagger.json` is removed,
-so the two cannot disagree. The runtime it already names is preserved — a module
-on the engine's builtin `java` runtime stays there, and does not silently move
-onto this repository's.
+A module configured by `dagger.json` moves to the entrypoint the first time it
+is generated when its `sdk` is the engine's builtin `java` or
+`github.com/dagger/java-sdk/runtime`, with or without a version. A
+`dagger-module.toml` that names the entrypoint replaces the `dagger.json`, so
+the two cannot disagree. Generation refuses any other `sdk`, as it refuses any
+other runtime source of a [module on the
+runtime](#move-a-module-off-the-runtime), and a dependency of the `dagger.json`
+that no client covers. Generation also refuses a `dagger.json` with a field
+besides `$schema`, `name`, `engineVersion`, `sdk` and `dependencies`, such as
+`source`, `include` or `exclude`: remove those fields first.
 
 ## Test
 

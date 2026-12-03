@@ -11,17 +11,8 @@ import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeSpec;
-import io.dagger.client.Dagger;
 import io.dagger.client.ModuleDispatcher;
-import io.dagger.client.exception.DaggerExecException;
-import io.dagger.client.exception.DaggerQueryException;
-import io.dagger.client.modules.core.Core;
-import io.dagger.client.modules.core.FunctionCachePolicy;
-import io.dagger.client.modules.core.FunctionCall;
-import io.dagger.client.modules.core.FunctionCallArgValue;
 import io.dagger.client.modules.core.JsonConverter;
-import io.dagger.client.modules.core.TypeDef;
-import io.dagger.client.telemetry.Telemetry;
 import io.dagger.module.annotation.Check;
 import io.dagger.module.annotation.Collection;
 import io.dagger.module.annotation.Default;
@@ -57,7 +48,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -411,268 +401,106 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
   }
 
   static JavaFile generate(ModuleInfo moduleInfo) {
-    ClassName idClass = DaggerType.ID_CLASS;
     ClassName jsonClass = DaggerType.JSON_CLASS;
-    try {
-      var rm =
-          MethodSpec.methodBuilder("register")
-              .addModifiers(Modifier.PRIVATE)
-              .returns(idClass)
-              .addException(ExecutionException.class)
-              .addException(DaggerQueryException.class)
-              .addException(InterruptedException.class)
-              .addCode(
-                  "$T module = $T.core().module()",
-                  io.dagger.client.modules.core.Module.class,
-                  Core.class);
-      if (isNotBlank(moduleInfo.description())) {
-        rm.addCode("\n    .withDescription($S)", moduleInfo.description());
+    var im =
+        MethodSpec.methodBuilder("invoke")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(jsonClass)
+            .addException(Exception.class)
+            .addParameter(jsonClass, "parentJson")
+            .addParameter(String.class, "parentName")
+            .addParameter(String.class, "fnName")
+            .addParameter(
+                ParameterizedTypeName.get(
+                    ClassName.get(Map.class), ClassName.get(String.class), jsonClass),
+                "inputArgs");
+    var firstObj = true;
+    for (var objectInfo : moduleInfo.objects()) {
+      if (firstObj) {
+        firstObj = false;
+        im.beginControlFlow("if (parentName.equals($S))", objectInfo.name());
+      } else {
+        im.nextControlFlow("else if (parentName.equals($S))", objectInfo.name());
       }
-      for (var objectInfo : moduleInfo.objects()) {
-        rm.addCode("\n    .withObject(")
-            .addCode("\n        $T.core().typeDef().withObject($S", Core.class, objectInfo.name());
-        if (isNotBlank(objectInfo.description())) {
-          rm.addCode(
-              ", new $T.WithObjectArguments().withDescription($S)",
-              TypeDef.class,
-              objectInfo.description());
-        }
-        rm.addCode(")"); // end of core().TypeDef().withObject(
-        if (objectInfo.isCollection()) {
-          rm.addCode("\n            .withCollection()");
-        }
-        for (var fieldInfo : objectInfo.fields()) {
-          if (fieldInfo.isKeys()) {
-            rm.addCode("\n            .withCollectionKeys($S)", fieldInfo.name());
-          }
-          if (fieldInfo.isDelta()) {
-            rm.addCode("\n            .withCollectionDelta($S)", fieldInfo.name());
-          }
-        }
-        for (var fnInfo : objectInfo.functions()) {
-          if (fnInfo.isGet()) {
-            rm.addCode("\n            .withCollectionGet($S)", fnInfo.name());
-          }
-        }
-        for (var fnInfo : objectInfo.functions()) {
-          rm.addCode("\n            .withFunction(")
-              .addCode(withFunction(moduleInfo.enumInfos().keySet(), objectInfo, fnInfo))
-              .addCode(")"); // end of .withFunction(
-        }
-        for (var fieldInfo : objectInfo.fields()) {
-          rm.addCode("\n            .withField(")
-              .addCode("$S, ", fieldInfo.name())
-              .addCode(DaggerType.of(fieldInfo.type()).toDaggerTypeDef());
-          if (isNotBlank(fieldInfo.description())) {
-            rm.addCode(", new $T.WithFieldArguments()", TypeDef.class)
-                .addCode(".withDescription($S)", fieldInfo.description());
-          }
-          rm.addCode(")");
-        }
-        if (objectInfo.constructor().isPresent()) {
-          rm.addCode("\n            .withConstructor(")
-              .addCode(
-                  withFunction(
-                      moduleInfo.enumInfos().keySet(), objectInfo, objectInfo.constructor().get()))
-              .addCode(")"); // end of .withConstructor
-        }
-        rm.addCode(")"); // end of .withObject(
+      // If there's no constructor, we can initialize the main object here as it's the same for
+      // all.
+      // But if there's a constructor we want to inline it under the function branch.
+      if (objectInfo.constructor().isEmpty()) {
+        ClassName objName = ClassName.bestGuess(objectInfo.qualifiedName());
+        // The Dang entrypoint declares a constructor for an entry object without one, which
+        // answers with its empty state.
+        im.beginControlFlow("if (fnName.equals(\"\"))")
+            .addStatement("return $T.from($S)", jsonClass, "{}")
+            .endControlFlow();
+        im.addStatement("$T clazz = Class.forName($S)", Class.class, objectInfo.qualifiedName())
+            .addStatement(
+                "$T obj = ($T) $T.fromJSON(parentJson, clazz)",
+                objName,
+                objName,
+                JsonConverter.class);
       }
-      for (var enumInfo : moduleInfo.enumInfos().values()) {
-        rm.addCode("\n    .withEnum(")
-            .addCode("\n        $T.core().typeDef().withEnum($S", Core.class, enumInfo.name());
-        if (isNotBlank(enumInfo.description())) {
-          rm.addCode(
-              ", new $T.WithEnumArguments().withDescription($S)",
-              TypeDef.class,
-              enumInfo.description());
-        }
-        rm.addCode(")"); // end of core().TypeDef().withEnum(
-        for (var enumValue : enumInfo.values()) {
-          rm.addCode("\n            .withEnumValue($S", enumValue.value());
-          if (isNotBlank(enumValue.description())) {
-            rm.addCode(
-                ", new $T.WithEnumValueArguments().withDescription($S)",
-                TypeDef.class,
-                enumValue.description());
-          }
-          rm.addCode(")"); // end of .withEnumValue(
-        }
-        rm.addCode(")"); // end of .withEnum(
-      }
-      rm.addCode(";\n") // end of module instantiation
-          .addStatement("return module.id()");
-
-      var im =
-          MethodSpec.methodBuilder("invoke")
-              .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
-              .returns(jsonClass)
-              .addException(Exception.class)
-              .addParameter(jsonClass, "parentJson")
-              .addParameter(String.class, "parentName")
-              .addParameter(String.class, "fnName")
-              .addParameter(
-                  ParameterizedTypeName.get(
-                      ClassName.get(Map.class), ClassName.get(String.class), jsonClass),
-                  "inputArgs");
-      var firstObj = true;
-      for (var objectInfo : moduleInfo.objects()) {
-        if (firstObj) {
-          firstObj = false;
-          im.beginControlFlow("if (parentName.equals($S))", objectInfo.name());
+      var firstFn = true;
+      for (var fnInfo : objectInfo.functions()) {
+        if (firstFn) {
+          firstFn = false;
+          im.beginControlFlow("if (fnName.equals($S))", fnInfo.name());
         } else {
-          im.nextControlFlow("else if (parentName.equals($S))", objectInfo.name());
+          im.nextControlFlow("else if (fnName.equals($S))", fnInfo.name());
         }
-        // If there's no constructor, we can initialize the main object here as it's the same for
-        // all.
-        // But if there's a constructor we want to inline it under the function branch.
-        if (objectInfo.constructor().isEmpty()) {
-          ClassName objName = ClassName.bestGuess(objectInfo.qualifiedName());
-          // The Dang entrypoint declares a constructor for the entry object, which the legacy
-          // runtime constructs itself from its empty state.
-          im.beginControlFlow("if (fnName.equals(\"\"))")
-              .addStatement("return $T.from($S)", jsonClass, "{}")
-              .endControlFlow();
-          im.addStatement("$T clazz = Class.forName($S)", Class.class, objectInfo.qualifiedName())
-              .addStatement(
-                  "$T obj = ($T) $T.fromJSON(parentJson, clazz)",
-                  objName,
-                  objName,
-                  JsonConverter.class);
-        }
-        var firstFn = true;
-        for (var fnInfo : objectInfo.functions()) {
-          if (firstFn) {
-            firstFn = false;
-            im.beginControlFlow("if (fnName.equals($S))", fnInfo.name());
-          } else {
-            im.nextControlFlow("else if (fnName.equals($S))", fnInfo.name());
-          }
-          im.addCode(functionInvoke(objectInfo, fnInfo));
-        }
-
-        if (objectInfo.constructor().isPresent()) {
-          if (firstFn) {
-            firstFn = false;
-            im.beginControlFlow("if (fnName.equals(\"\"))");
-          } else {
-            im.nextControlFlow("if (fnName.equals(\"\"))");
-          }
-          im.addCode(functionInvoke(objectInfo, objectInfo.constructor().get()));
-        }
-
-        if (!firstFn) {
-          im.endControlFlow(); // functions
-        }
+        im.addCode(functionInvoke(objectInfo, fnInfo));
       }
-      im.endControlFlow() // objects
-          .addStatement(
-              "throw new $T(new $T(\"unknown function \" + fnName))",
-              InvocationTargetException.class,
-              java.lang.Error.class);
 
-      var f =
-          JavaFile.builder(
-                  "io.dagger.gen.entrypoint",
-                  TypeSpec.classBuilder("Entrypoint")
-                      .addModifiers(Modifier.PUBLIC)
-                      .addMethod(MethodSpec.constructorBuilder().build())
-                      .addMethod(
-                          MethodSpec.methodBuilder("main")
-                              .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                              .addException(Exception.class)
-                              .returns(void.class)
-                              .addParameter(String[].class, "args")
-                              .beginControlFlow(
-                                  "if (args.length > 0 && args[0].equals($S))", "engine-call")
-                              .addStatement(
-                                  "$T.exit($T.engineCall(args, $T::from, Entrypoint::invoke))",
-                                  System.class,
-                                  ModuleDispatcher.class,
-                                  jsonClass)
-                              .endControlFlow()
-                              .beginControlFlow(
-                                  "try ($T telemetry = new $T())", Telemetry.class, Telemetry.class)
-                              .addStatement(
-                                  "new Entrypoint().dispatch($T.core().currentFunctionCall())",
-                                  Core.class)
-                              .nextControlFlow("finally")
-                              .addStatement("$T.dag().close()", Dagger.class)
-                              .endControlFlow()
-                              .build())
-                      .addMethod(
-                          MethodSpec.methodBuilder("dispatch")
-                              .addModifiers(Modifier.PRIVATE)
-                              .returns(Void.class)
-                              .addParameter(FunctionCall.class, "fnCall")
-                              .addException(Exception.class)
-                              .beginControlFlow("try")
-                              .addStatement("$T parentName = fnCall.parentName()", String.class)
-                              .addStatement("$T fnName = fnCall.name()", String.class)
-                              .addStatement("$T parentJson = fnCall.parent()", jsonClass)
-                              .addStatement(
-                                  "$T fnArgs = fnCall.inputArgs()",
-                                  ParameterizedTypeName.get(List.class, FunctionCallArgValue.class))
-                              .addStatement(
-                                  "$T<$T, $T> inputArgs = new $T<>()",
-                                  Map.class,
-                                  String.class,
-                                  jsonClass,
-                                  HashMap.class)
-                              .beginControlFlow(
-                                  "for ($T fnArg : fnArgs)", FunctionCallArgValue.class)
-                              .addStatement("inputArgs.put(fnArg.name(), fnArg.value())")
-                              .endControlFlow()
-                              .addCode("\n")
-                              .addStatement("$T result", jsonClass)
-                              .beginControlFlow("if (parentName.isEmpty())")
-                              .addStatement("$T modID = register()", idClass)
-                              .addStatement("result = $T.toJSON(modID)", JsonConverter.class)
-                              .nextControlFlow("else")
-                              .addStatement(
-                                  "result = invoke(parentJson, parentName, fnName, inputArgs)")
-                              .endControlFlow()
-                              .addStatement("fnCall.returnValue(result)")
-                              .addStatement("return null")
-                              .nextControlFlow("catch ($T e)", InvocationTargetException.class)
-                              .addStatement(
-                                  "fnCall.returnError($T.core().error(e.getTargetException().getMessage()))",
-                                  Core.class)
-                              .addStatement("throw e")
-                              .nextControlFlow("catch ($T e)", DaggerExecException.class)
-                              .addStatement(
-                                  "fnCall.returnError($T.core().error(e.getMessage())"
-                                      + ".withValue(\"stdout\", $T.toJSON(e.getStdOut()))"
-                                      + ".withValue(\"stderr\", $T.toJSON(e.getStdErr()))"
-                                      + ".withValue(\"cmd\", $T.toJSON(e.getCmd()))"
-                                      + ".withValue(\"exitCode\", $T.toJSON(e.getExitCode()))"
-                                      + ".withValue(\"path\", $T.toJSON(e.getPath())))",
-                                  Core.class,
-                                  JsonConverter.class,
-                                  JsonConverter.class,
-                                  JsonConverter.class,
-                                  JsonConverter.class,
-                                  JsonConverter.class)
-                              .addStatement("throw e")
-                              .nextControlFlow("catch ($T e)", Exception.class)
-                              .addStatement(
-                                  "fnCall.returnError($T.core().error(e.getMessage()))", Core.class)
-                              .addStatement("throw e")
-                              .endControlFlow()
-                              .build())
-                      .addMethod(rm.build())
-                      .addMethod(im.build())
-                      .build())
-              .addFileComment("This class has been generated by dagger-java-sdk. DO NOT EDIT.")
-              .indent("  ")
-              .addStaticImport(Core.class, "core")
-              .addStaticImport(Dagger.class, "dag")
-              .build();
+      if (objectInfo.constructor().isPresent()) {
+        if (firstFn) {
+          firstFn = false;
+          im.beginControlFlow("if (fnName.equals(\"\"))");
+        } else {
+          im.nextControlFlow("if (fnName.equals(\"\"))");
+        }
+        im.addCode(functionInvoke(objectInfo, objectInfo.constructor().get()));
+      }
 
-      return f;
-    } catch (ClassNotFoundException e) {
-      throw new RuntimeException(e);
+      if (!firstFn) {
+        im.endControlFlow(); // functions
+      }
     }
+    im.endControlFlow() // objects
+        .addStatement(
+            "throw new $T(new $T(\"unknown function \" + fnName))",
+            InvocationTargetException.class,
+            java.lang.Error.class);
+
+    var f =
+        JavaFile.builder(
+                "io.dagger.gen.entrypoint",
+                TypeSpec.classBuilder("Entrypoint")
+                    .addModifiers(Modifier.PUBLIC)
+                    .addMethod(
+                        MethodSpec.methodBuilder("main")
+                            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                            .addException(Exception.class)
+                            .returns(void.class)
+                            .addParameter(String[].class, "args")
+                            .beginControlFlow(
+                                "if (args.length == 0 || !args[0].equals($S))", "engine-call")
+                            .addStatement(
+                                "throw new $T($S)",
+                                IllegalArgumentException.class,
+                                "usage: engine-call [--output PATH]")
+                            .endControlFlow()
+                            .addStatement(
+                                "$T.exit($T.engineCall(args, $T::from, Entrypoint::invoke))",
+                                System.class,
+                                ModuleDispatcher.class,
+                                jsonClass)
+                            .build())
+                    .addMethod(im.build())
+                    .build())
+            .addFileComment("This class has been generated by dagger-java-sdk. DO NOT EDIT.")
+            .indent("  ")
+            .build();
+
+    return f;
   }
 
   private static CodeBlock functionInvoke(ObjectInfo objectInfo, FunctionInfo fnInfo) {
@@ -783,100 +611,6 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
     return code.build();
   }
 
-  /**
-   * The name of a FunctionCachePolicy constant in the SDK this processor runs with: Java's
-   * convention ({@code PER_SESSION}) when the schema's names were formatted, else the schema's
-   * spelling ({@code PerSession}). Either reaches the same value.
-   */
-  static String cachePolicy(String conventionName, String schemaName) {
-    try {
-      FunctionCachePolicy.class.getField(conventionName);
-      return conventionName;
-    } catch (NoSuchFieldException e) {
-      return schemaName;
-    }
-  }
-
-  public static CodeBlock withFunction(
-      Set<String> enums, ObjectInfo objectInfo, FunctionInfo fnInfo) throws ClassNotFoundException {
-    boolean isConstructor = fnInfo.name().equals("<init>");
-    CodeBlock.Builder code =
-        CodeBlock.builder()
-            .add(
-                "\n                $T.core().function($S,",
-                Core.class,
-                isConstructor ? "" : fnInfo.name())
-            .add("\n                    ")
-            .add(
-                isConstructor
-                    ? DaggerType.of(objectInfo.qualifiedName()).toDaggerTypeDef()
-                    : DaggerType.of(fnInfo.returnType()).toDaggerTypeDef())
-            .add(")");
-    if (isNotBlank(fnInfo.description())) {
-      code.add("\n                    .withDescription($S)", fnInfo.description());
-    }
-    switch (fnInfo.cache()) {
-      case "" -> {}
-      case "never" ->
-          code.add(
-              "\n                    .withCachePolicy($T.$L)",
-              FunctionCachePolicy.class,
-              cachePolicy("NEVER", "Never"));
-      case "session" ->
-          code.add(
-              "\n                    .withCachePolicy($T.$L)",
-              FunctionCachePolicy.class,
-              cachePolicy("PER_SESSION", "PerSession"));
-      default ->
-          code.add(
-              "\n                    .withCachePolicy($T.$L, new $T.WithCachePolicyArguments().withTimeToLive($S))",
-              FunctionCachePolicy.class,
-              cachePolicy("DEFAULT", "Default"),
-              io.dagger.client.modules.core.Function.class,
-              fnInfo.cache());
-    }
-    if (fnInfo.isCheck()) {
-      code.add("\n                    .withCheck()");
-    }
-    if (fnInfo.isGenerate()) {
-      code.add("\n                    .withGenerator()");
-    }
-    if (fnInfo.isUp()) {
-      code.add("\n                    .withUp()");
-    }
-    for (var parameterInfo : fnInfo.parameters()) {
-      code.add("\n                    .withArg($S, ", parameterInfo.name())
-          .add(DaggerType.of(parameterInfo.type()).toDaggerTypeDef());
-      if (parameterInfo.optional()) {
-        code.add(".withOptional(true)");
-      }
-      boolean hasDescription = isNotBlank(parameterInfo.description());
-      boolean hasDefaultValue = parameterInfo.defaultValue().isPresent();
-      boolean hasDefaultPath = parameterInfo.defaultPath().isPresent();
-      boolean hasIgnore = parameterInfo.ignore().isPresent();
-      if (hasDescription || hasDefaultValue || hasDefaultPath || hasIgnore) {
-        code.add(", new $T.WithArgArguments()", io.dagger.client.modules.core.Function.class);
-        if (hasDescription) {
-          code.add(".withDescription($S)", parameterInfo.description());
-        }
-        if (hasDefaultValue) {
-          code.add(
-              ".withDefaultValue($T.from($S))",
-              DaggerType.JSON_CLASS,
-              parameterInfo.defaultValue().get());
-        }
-        if (hasDefaultPath) {
-          code.add(".withDefaultPath($S)", parameterInfo.defaultPath().get());
-        }
-        if (hasIgnore) {
-          code.add(".withIgnore(").add(listOf(parameterInfo.ignore().get())).add(")");
-        }
-      }
-      code.add(")");
-    }
-    return code.build();
-  }
-
   public static TypeKind getTypeKind(String name) {
     try {
       TypeKind kind = TypeKind.valueOf(name);
@@ -982,14 +716,6 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
             .filter(tag -> tag.getName().isPresent() && tag.getName().get().equals(paramName))
             .findFirst();
     return blockTag.map(tag -> tag.getContent().toText()).orElse("");
-  }
-
-  private static CodeBlock listOf(String[] array) {
-    return CodeBlock.builder()
-        .add("$T.of(", List.class)
-        .add(CodeBlock.join(Arrays.stream(array).map(s -> CodeBlock.of("$S", s)).toList(), ", "))
-        .add(")")
-        .build();
   }
 
   static boolean areSimilar(String str1, String str2) {

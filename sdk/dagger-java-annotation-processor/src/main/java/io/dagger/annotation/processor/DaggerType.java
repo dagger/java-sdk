@@ -4,7 +4,6 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
 import io.dagger.client.GraphQLType;
-import io.dagger.client.modules.core.Core;
 import io.dagger.client.modules.core.TypeDefKind;
 import io.dagger.module.info.TypeInfo;
 import java.util.Set;
@@ -57,9 +56,7 @@ public abstract class DaggerType {
     knownEnums = enums;
   }
 
-  abstract CodeBlock toDaggerTypeDef();
-
-  /** The type definition of {@link #toDaggerTypeDef()}, as Dang source for the entrypoint. */
+  /** The type definition, as Dang source for the entrypoint. */
   abstract String toDangTypeDef();
 
   abstract CodeBlock toJavaType();
@@ -169,12 +166,6 @@ public abstract class DaggerType {
     }
 
     @Override
-    CodeBlock toDaggerTypeDef() {
-      return CodeBlock.of(
-          "$T.core().typeDef().withEnum($S)", Core.class, graphQLName(qualifiedName, simpleName));
-    }
-
-    @Override
     String toDangTypeDef() {
       return "typeDef.withEnum(" + Dang.quote(graphQLName(qualifiedName, simpleName)) + ")";
     }
@@ -202,18 +193,6 @@ public abstract class DaggerType {
             default -> simpleName;
           };
       return "%s_KIND".formatted(name.toUpperCase());
-    }
-
-    @Override
-    CodeBlock toDaggerTypeDef() {
-      CodeBlock.Builder cb =
-          CodeBlock.builder()
-              .add(
-                  "$T.core().typeDef().withKind($T.$L)", Core.class, TypeDefKind.class, kindName());
-      if (isOptional) {
-        cb.add(".withOptional(true)");
-      }
-      return cb.build();
     }
 
     @Override
@@ -258,12 +237,6 @@ public abstract class DaggerType {
     }
 
     @Override
-    CodeBlock toDaggerTypeDef() {
-      return CodeBlock.of(
-          "$T.core().typeDef().withScalar($S)", Core.class, graphQLName(qualifiedName, simpleName));
-    }
-
-    @Override
     String toDangTypeDef() {
       return "typeDef.withScalar(" + Dang.quote(graphQLName(qualifiedName, simpleName)) + ")";
     }
@@ -279,11 +252,6 @@ public abstract class DaggerType {
 
     public Optional(DaggerType inner) {
       this.inner = inner;
-    }
-
-    @Override
-    CodeBlock toDaggerTypeDef() {
-      return CodeBlock.builder().add(inner.toDaggerTypeDef()).add(".withOptional(true)").build();
     }
 
     @Override
@@ -312,12 +280,6 @@ public abstract class DaggerType {
     }
 
     @Override
-    CodeBlock toDaggerTypeDef() {
-      return CodeBlock.of(
-          "$T.core().typeDef().withObject($S)", Core.class, graphQLName(qualifiedName, simpleName));
-    }
-
-    @Override
     String toDangTypeDef() {
       return "typeDef.withObject(" + Dang.quote(graphQLName(qualifiedName, simpleName)) + ")";
     }
@@ -333,16 +295,6 @@ public abstract class DaggerType {
 
     public List(String innerName) {
       this.innerName = innerName;
-    }
-
-    @Override
-    CodeBlock toDaggerTypeDef() {
-      CodeBlock.Builder cb =
-          CodeBlock.builder()
-              .add("$T.core().typeDef().withListOf(", Core.class)
-              .add(of(innerName).toDaggerTypeDef())
-              .add(")");
-      return cb.build();
     }
 
     @Override
@@ -374,16 +326,6 @@ public abstract class DaggerType {
 
     public Array(String innerName) {
       this.innerName = innerName;
-    }
-
-    @Override
-    CodeBlock toDaggerTypeDef() {
-      CodeBlock.Builder cb =
-          CodeBlock.builder()
-              .add("$T.core().typeDef().withListOf(", Core.class)
-              .add(of(innerName).toDaggerTypeDef())
-              .add(")");
-      return cb.build();
     }
 
     @Override

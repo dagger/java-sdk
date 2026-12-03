@@ -30,11 +30,25 @@ class EntrypointGenerationTest {
                 + " invoke("
                 + JSON
                 + " parentJson, String parentName, String fnName,")
-        .contains("if (args.length > 0 && args[0].equals(\"engine-call\")) {")
         .contains(
             "System.exit(ModuleDispatcher.engineCall(args, "
                 + JSON
                 + "::from, Entrypoint::invoke));");
+  }
+
+  /** Any other argument is refused, rather than read as engine-call or left waiting on stdin. */
+  @Test
+  void mainRefusesAnythingButEngineCall() {
+    assertThat(generated())
+        .contains(
+            String.join(
+                "\n",
+                "    if (args.length == 0 || !args[0].equals(\"engine-call\")) {",
+                "      throw new IllegalArgumentException(\"usage: engine-call [--output PATH]\");",
+                "    }",
+                "    System.exit(ModuleDispatcher.engineCall(args, "))
+        .doesNotContain("public Entrypoint()")
+        .doesNotContain("import static");
   }
 
   @Test
@@ -47,38 +61,6 @@ class EntrypointGenerationTest {
                 "      if (fnName.equals(\"\")) {",
                 "        return " + JSON + ".from(\"{}\");",
                 "      }"));
-  }
-
-  @Test
-  void registerDeclaresTheCachePolicy() {
-    String java = generated();
-
-    assertThat(java)
-        .contains(
-            ".withCachePolicy(FunctionCachePolicy."
-                + DaggerModuleAnnotationProcessor.cachePolicy("NEVER", "Never")
-                + ")")
-        .contains(
-            ".withCachePolicy(FunctionCachePolicy."
-                + DaggerModuleAnnotationProcessor.cachePolicy("PER_SESSION", "PerSession")
-                + ")")
-        .contains(
-            ".withCachePolicy(FunctionCachePolicy."
-                + DaggerModuleAnnotationProcessor.cachePolicy("DEFAULT", "Default")
-                + ", new Function.WithCachePolicyArguments().withTimeToLive(\"1h\"))");
-  }
-
-  /** The cache policy constants are the SDK's own: Java's spelling, or the schema's. */
-  @Test
-  void theCachePolicyConstantsExist() throws Exception {
-    for (String[] names :
-        new String[][] {
-          {"NEVER", "Never"}, {"PER_SESSION", "PerSession"}, {"DEFAULT", "Default"}
-        }) {
-      String constant = DaggerModuleAnnotationProcessor.cachePolicy(names[0], names[1]);
-      assertThat(io.dagger.client.modules.core.FunctionCachePolicy.class.getField(constant))
-          .isNotNull();
-    }
   }
 
   private static String generated() {
