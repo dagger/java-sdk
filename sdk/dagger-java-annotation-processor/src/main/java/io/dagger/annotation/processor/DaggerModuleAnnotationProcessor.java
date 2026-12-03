@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -68,6 +69,7 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Elements;
 import javax.tools.FileObject;
 import javax.tools.StandardLocation;
@@ -199,7 +201,8 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                             false, // constructors are never checks
                             false, // constructors are never generators
                             false, // constructors are never up services
-                            false)); // constructors are never collection lookups
+                            false, // constructors are never collection lookups
+                            false)); // constructors are never suspend functions
               } else if (constructorDefs.size() > 1) {
                 // There's more than one non-empty constructor, but Dagger only supports to expose a
                 // single one
@@ -279,25 +282,29 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                                     .formatted(qName, fqName));
                           }
 
-                          // kapt compiles a suspend function to one that takes a Continuation last.
-                          var params = ((ExecutableElement) elt).getParameters();
-                          if (!params.isEmpty()
-                              && params
-                                  .get(params.size() - 1)
-                                  .asType()
-                                  .toString()
-                                  .startsWith("kotlin.coroutines.Continuation<")) {
-                            throw new RuntimeException(
-                                ("The method %s#%s is a Kotlin suspend function, which the Java SDK"
-                                        + " does not support. Make it a regular function.")
-                                    .formatted(qName, fqName));
-                          }
-
                           List<ParameterInfo> parameterInfos =
                               parseParameters((ExecutableElement) elt);
 
                           TypeMirror tm = ((ExecutableElement) elt).getReturnType();
+                          // kapt compiles a suspend function to one that returns Object and takes a
+                          // Continuation of its boxed result last.
+                          var params = ((ExecutableElement) elt).getParameters();
+                          boolean suspend = isSuspend((ExecutableElement) elt);
+                          if (suspend) {
+                            tm =
+                                ((DeclaredType) params.get(params.size() - 1).asType())
+                                    .getTypeArguments()
+                                    .get(0);
+                            if (tm instanceof WildcardType wt && wt.getSuperBound() != null) {
+                              tm = wt.getSuperBound();
+                            }
+                            tm = unboxed(tm);
+                          }
                           TypeKind tk = tm.getKind();
+                          TypeInfo returnType =
+                              typeName(tm).equals("kotlin.Unit")
+                                  ? new TypeInfo("void", TypeKind.VOID.name())
+                                  : new TypeInfo(typeName(tm), tk.name());
                           boolean isCheck = elt.getAnnotation(Check.class) != null;
                           boolean isGenerate = elt.getAnnotation(Generate.class) != null;
                           boolean isUp = elt.getAnnotation(Up.class) != null;
@@ -308,12 +315,13 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                                   fqName,
                                   parseFunctionDescription(elt),
                                   moduleFunction.cache(),
-                                  new TypeInfo(typeName(tm), tk.name()),
+                                  returnType,
                                   parameterInfos.toArray(new ParameterInfo[parameterInfos.size()]),
                                   isCheck,
                                   isGenerate,
                                   isUp,
-                                  isGet);
+                                  isGet,
+                                  suspend);
                           return functionInfo;
                         })
                     .toList();
@@ -367,7 +375,11 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
   }
 
   private List<ParameterInfo> parseParameters(ExecutableElement elt) {
-    return elt.getParameters().stream()
+    var params = elt.getParameters();
+    if (isSuspend(elt)) {
+      params = params.subList(0, params.size() - 1);
+    }
+    return params.stream()
         .filter(param -> !param.asType().toString().equals("io.dagger.client.modules.core.Core"))
         .map(
             param -> {
@@ -448,6 +460,22 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
   private static boolean hasGetter(Set<String> getters, String field) {
     return getters.contains("get" + Character.toUpperCase(field.charAt(0)) + field.substring(1))
         || (field.startsWith("is") && getters.contains(field));
+  }
+
+  private static boolean isSuspend(ExecutableElement elt) {
+    var params = elt.getParameters();
+    return elt.getKind() == ElementKind.METHOD
+        && !params.isEmpty()
+        && typeName(params.get(params.size() - 1).asType())
+            .startsWith("kotlin.coroutines.Continuation<");
+  }
+
+  private TypeMirror unboxed(TypeMirror tm) {
+    try {
+      return processingEnv.getTypeUtils().unboxedType(tm);
+    } catch (IllegalArgumentException e) {
+      return tm;
+    }
   }
 
   private static boolean hasSetter(TypeElement typeElement, String field, TypeMirror type) {
@@ -700,14 +728,25 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
 
     boolean returnsVoid = fnInfo.returnType().typeName().equals("void");
     boolean isConstructor = objectInfo.constructor().isPresent() && fnInfo.name().equals("<init>");
-    if (isConstructor) {
+    if (fnInfo.suspend()) {
+      // The future holds a boxed result, which the primitive type of the schema can't cast.
+      boolean primitive = getTypeKind(fnInfo.returnType().kindName()).isPrimitive();
+      callSuspend(
+          code,
+          fnInfo,
+          returnsVoid
+              ? null
+              : primitive ? CodeBlock.of("$T", java.lang.Object.class) : fnReturnType);
+    } else if (isConstructor) {
       code.add("$T res = new $T(", objName, objName);
     } else if (returnsVoid) {
       code.add("obj.$L(", fnInfo.qName());
     } else {
       code.add(fnReturnType).add(" res = obj.$L(", fnInfo.qName());
     }
-    code.add(argumentList(fnInfo.parameters())).add(");\n");
+    if (!fnInfo.suspend()) {
+      code.add(argumentList(fnInfo.parameters())).add(");\n");
+    }
     if (returnsVoid && !isConstructor) {
       code.addStatement("return $T.toJSON(null)", JsonConverter.class);
     } else if (objectInfo.isCollection() && !isConstructor) {
@@ -725,6 +764,62 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
     }
 
     return code.build();
+  }
+
+  /**
+   * Call a suspend function with a Continuation that completes a future, and wait for it: kotlinc
+   * returns the result, or COROUTINE_SUSPENDED and resumes the Continuation later.
+   */
+  private static void callSuspend(CodeBlock.Builder code, FunctionInfo fnInfo, CodeBlock result) {
+    ClassName continuation = ClassName.get("kotlin.coroutines", "Continuation");
+    TypeSpec resume =
+        TypeSpec.anonymousClassBuilder("")
+            .addSuperinterface(
+                ParameterizedTypeName.get(continuation, ClassName.get(java.lang.Object.class)))
+            .addMethod(
+                MethodSpec.methodBuilder("getContext")
+                    .addAnnotation(Override.class)
+                    .addModifiers(Modifier.PUBLIC)
+                    .returns(ClassName.get("kotlin.coroutines", "CoroutineContext"))
+                    .addStatement(
+                        "return $T.INSTANCE",
+                        ClassName.get("kotlin.coroutines", "EmptyCoroutineContext"))
+                    .build())
+            .addMethod(
+                MethodSpec.methodBuilder("resumeWith")
+                    .addAnnotation(Override.class)
+                    .addModifiers(Modifier.PUBLIC)
+                    .addParameter(java.lang.Object.class, "result")
+                    .beginControlFlow("try")
+                    .addStatement("$T.throwOnFailure(result)", ClassName.get("kotlin", "ResultKt"))
+                    .addStatement("res_future.complete(result)")
+                    .nextControlFlow("catch ($T e)", Throwable.class)
+                    .addStatement("res_future.completeExceptionally(e)")
+                    .endControlFlow()
+                    .build())
+            .build();
+    code.addStatement(
+            "$T<$T> res_future = new $T<>()",
+            CompletableFuture.class,
+            java.lang.Object.class,
+            CompletableFuture.class)
+        .add("$T res_value = obj.$L(", java.lang.Object.class, fnInfo.qName())
+        .add(argumentList(fnInfo.parameters()))
+        .add(fnInfo.parameters().length == 0 ? "" : ", ")
+        .add("$L);\n", resume)
+        .beginControlFlow(
+            "if (res_value != $T.getCOROUTINE_SUSPENDED())",
+            ClassName.get("kotlin.coroutines.intrinsics", "IntrinsicsKt"))
+        .addStatement("res_future.complete(res_value)")
+        .endControlFlow();
+    if (result == null) {
+      code.addStatement("$T.await(res_future)", ModuleDispatcher.class);
+    } else {
+      code.add(result)
+          .add(" res = (")
+          .add(result)
+          .add(") $T.await(res_future);\n", ModuleDispatcher.class);
+    }
   }
 
   private static void decodeArguments(

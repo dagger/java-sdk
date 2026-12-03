@@ -257,6 +257,7 @@ class DangEntrypointRendererTest {
             false,
             false,
             false,
+            false,
             false);
     ObjectInfo object =
         new ObjectInfo(
@@ -334,6 +335,7 @@ class DangEntrypointRendererTest {
             false,
             false,
             false,
+            false,
             false);
 
     FunctionInfo lint =
@@ -345,6 +347,7 @@ class DangEntrypointRendererTest {
             new TypeInfo("void", TypeKind.VOID.name()),
             new ParameterInfo[0],
             true,
+            false,
             false,
             false,
             false);
@@ -367,6 +370,7 @@ class DangEntrypointRendererTest {
                   Optional.empty(),
                   Optional.empty()),
             },
+            false,
             false,
             false,
             false,

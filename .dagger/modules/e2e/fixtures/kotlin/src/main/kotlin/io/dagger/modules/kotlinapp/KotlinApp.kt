@@ -3,6 +3,8 @@ package io.dagger.modules.kotlinapp
 import io.dagger.module.annotation.Enum
 import io.dagger.module.annotation.Function
 import io.dagger.module.annotation.Object
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 /** A Kotlin module. */
 @Object
@@ -50,6 +52,20 @@ class KotlinApp {
    */
   @Function
   fun counter(name: String): Counter = Counter(name)
+
+  /**
+   * Greets someone after suspending, from another thread.
+   *
+   * @param name who to greet
+   */
+  @Function
+  suspend fun later(name: String): String = suspendCoroutine { continuation ->
+    Thread { continuation.resume("Later, $name!") }.start()
+  }
+
+  /** Answers without suspending. */
+  @Function
+  suspend fun now(): String = "now"
 }
 
 /** A greeting and its mood. */

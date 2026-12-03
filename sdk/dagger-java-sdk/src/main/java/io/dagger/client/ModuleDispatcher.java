@@ -27,6 +27,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -204,6 +206,26 @@ public final class ModuleDispatcher {
   /** Whether the JSON value is null. */
   public static boolean isNull(Scalar<String> json) {
     return read(json).getValueType() == JsonValue.ValueType.NULL;
+  }
+
+  /**
+   * The result of a Kotlin suspend function the entrypoint completes {@code future} with, or the
+   * exception it failed with, as it is, so that a failed Dagger call is reported as one.
+   */
+  public static Object await(CompletableFuture<?> future) throws Exception {
+    try {
+      return future.get();
+    } catch (ExecutionException e) {
+      throw unwrapped(e.getCause());
+    }
+  }
+
+  /** An Exception or an Error as it is, and another Throwable in a RuntimeException. */
+  private static Exception unwrapped(Throwable cause) {
+    if (cause instanceof Error error) {
+      throw error;
+    }
+    return cause instanceof Exception exception ? exception : new RuntimeException(cause);
   }
 
   /** The elements of a JSON array, in order. */

@@ -92,6 +92,7 @@ class EntrypointGenerationTest {
         false,
         false,
         false,
+        false,
         false);
   }
 }
