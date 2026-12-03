@@ -222,6 +222,7 @@ type Mod {
     let built = sdkBuilt(introspectionJSON, name)
     directory
       .withDirectory("src/main/java", built.directory("/dagger-io/dagger-java-sdk/src/main/java"))
+      .withFile("src/main/java/" + versionPath, generatedPackages(introspectionJSON, name).file(versionPath))
       .withDirectory(
         "src/processor/java",
         built.directory("/dagger-io/dagger-java-annotation-processor/src/main/java"),
@@ -239,6 +240,12 @@ type Mod {
   let coreClientPath: String! = "clients/core/src/main/java"
 
   """
+  The engine version the SDK was generated for. Codegen writes it beside
+  core, and it belongs to the library: CLISession reads it.
+  """
+  let versionPath: String! = "io/dagger/client/Version.java"
+
+  """
   Every package the SDK generated: core, and one package per client.
   """
   let generatedPackages(introspectionJSON: File!, name: String!): Directory! {
@@ -250,7 +257,7 @@ type Mod {
   The engine's core API, generated from the module's schema with the SDK.
   """
   let coreClient(introspectionJSON: File!, name: String!): Directory! {
-    clients.reduce(generatedPackages(introspectionJSON, name)) { core, client =>
+    clients.reduce(generatedPackages(introspectionJSON, name).withoutFile(versionPath)) { core, client =>
       core.withoutDirectory(clientPackagePath(client))
     }
   }

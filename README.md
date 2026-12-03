@@ -202,6 +202,8 @@ Container same = core(session).container().from("alpine:3.22"); // an io.dagger.
 `Dagger.dag()` returns that `io.dagger.client.Session`, which has no API of
 its own. The hand-written runtime stays in `io.dagger.client`: `Dagger`,
 `Session` and the exceptions under `io.dagger.client.exception`.
+`io.dagger.client.Version`, the engine version the SDK was generated for, is
+generated into the vendored SDK, not into core.
 
 ### Upgrade a module written against `dag()`
 

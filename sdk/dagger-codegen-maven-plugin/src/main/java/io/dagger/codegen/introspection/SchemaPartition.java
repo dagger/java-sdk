@@ -123,9 +123,9 @@ public final class SchemaPartition {
   /**
    * Walk what this partition emits, in the order the generator needs.
    *
-   * <p>The emissions that are not per-type — the version constant and the JSON converter — belong
-   * to core alone. Emitted into a module's package too, they would be a second copy of a class core
-   * already has.
+   * <p>The emissions that are not per-type — the version constant and the JSON converter — happen
+   * on core's walk alone: the version constant goes to the library package io.dagger.client, the
+   * converter to core. Emitted for a module's package too, each would be a second copy.
    */
   public void visit(SchemaVisitor visitor) {
     types.stream()
