@@ -29,6 +29,8 @@ class KotlinProcessingTest {
         private final boolean isLoud = false;
         private final String secret = null;
         private final transient String cache = null;
+        private String note;
+        private String tag;
 
         public Greeting(String text) {}
 
@@ -41,6 +43,16 @@ class KotlinProcessingTest {
         public final boolean isLoud() { return false; }
 
         public final String getCache() { return null; }
+
+        public final String getNote() { return null; }
+
+        public final void setNote(String note) {}
+
+        public final String getTag() { return null; }
+
+        public final void setTag(int tag) {}
+
+        public final void setLength(int length) {}
 
         public final String component1() { return null; }
 
@@ -166,9 +178,22 @@ class KotlinProcessingTest {
     assertThat(entrypoint())
         .contains("parentFields = ModuleDispatcher.fields(parentJson, ")
         .contains("text = JsonConverter.fromJSON(parentFields.get(\"text\"), String.class);")
-        .contains("return new Greeting(text, length, isLoud);")
+        .contains("Greeting obj = new Greeting(text, length, isLoud);")
         .contains("Greeting obj = rebuildGreeting(parentJson);")
         .contains("String res = obj.shout();");
+  }
+
+  /** The constructor sets the properties it takes, and a setter each var of the class body. */
+  @Test
+  void aKotlinObjectGetsTheVarsOfItsBodyBackThroughTheirSetters() throws Exception {
+    process(Map.of("Metadata", METADATA, "Greeting", GREETING));
+
+    assertThat(entrypoint())
+        .contains("Greeting obj = new Greeting(text, length, isLoud);")
+        .contains("note = JsonConverter.fromJSON(parentFields.get(\"note\"), String.class);")
+        .contains("obj.setNote(note);")
+        .doesNotContain("obj.setLength(")
+        .doesNotContain("obj.setTag(");
   }
 
   /**

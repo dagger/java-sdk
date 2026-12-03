@@ -383,6 +383,7 @@ class DangEntrypointRendererTest {
                   "the source tree",
                   new TypeInfo("io.dagger.client.modules.core.Directory", TypeKind.DECLARED.name()),
                   false,
+                  false,
                   false)
             },
             new FunctionInfo[] {greet, lint},
