@@ -102,6 +102,49 @@ class KotlinProcessingTest {
         .doesNotContain("requireNonNull(nickname");
   }
 
+  /** javac writes a type-use annotation into the type, where generation used to fail on it. */
+  @Test
+  void aJavaParameterAnnotatedOnItsTypeIsOptional() throws Exception {
+    String nullable =
+        """
+        package org.jspecify.annotations;
+
+        @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+        public @interface Nullable {}
+        """;
+    String main =
+        """
+        package demo;
+
+        import org.jspecify.annotations.Nullable;
+
+        @io.dagger.module.annotation.Object
+        public class Main {
+          @io.dagger.module.annotation.Function
+          public @Nullable String nick(@Nullable String nickname) {
+            return nickname;
+          }
+
+          @io.dagger.module.annotation.Function
+          public String first(String @Nullable [] names) {
+            return null;
+          }
+        }
+        """;
+
+    assertThat(process(Map.of("Nullable", nullable, "Main", main)))
+        .contains(
+            ".withArg(\"nickname\", typeDef.withKind(TypeDefKind.STRING_KIND).withOptional(true))")
+        .contains(
+            ".withArg(\"names\","
+                + " typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)).withOptional(true))");
+    assertThat(entrypoint())
+        .contains("String res = obj.nick(nickname);")
+        .contains("String[] names = null;")
+        .doesNotContain("requireNonNull(nickname")
+        .doesNotContain("@Nullable");
+  }
+
   @Test
   void aKotlinPropertyWithAPublicGetterIsAField() throws Exception {
     assertThat(process(Map.of("Metadata", METADATA, "Greeting", GREETING)))

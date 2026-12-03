@@ -422,9 +422,8 @@ The processor reads Kotlin through kapt's stubs:
   description. kapt drops the KDoc of an enum entry.
 - A nullable parameter, such as `nickname: String?`, is an optional argument,
   and the function gets `null` when the caller omits it. In Java, a parameter
-  whose declaration carries an annotation named `Nullable` is optional too. An
-  annotation that targets only types, such as JSpecify's or the Checker
-  Framework's, is not seen, and generation already failed on such a parameter.
+  with an annotation named `Nullable`, on its declaration or on its type such as
+  JSpecify's, is optional too.
 - A property with a public getter and a backing field is a schema field of its
   object, and takes the backing field's value. A property is public by default,
   so make a helper property `private` or `@Transient` to keep it out of the
