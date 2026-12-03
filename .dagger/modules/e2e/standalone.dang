@@ -169,6 +169,51 @@ type StandaloneChecks {
   }
 
   """
+  The libraries a release publishes: each artifact's four files and nothing
+  else, poms with what Maven Central requires, core requiring the library at
+  exactly its version, Version in the library, and no class in both jars.
+  Each library then compiles a class on its own.
+  """
+  pub librariesDistCheck: Void @check {
+    let release = "1.0.0-beta.1"
+    let schema = directory
+      .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
+      .asModuleSource
+      .clientSchemaIntrospectionJSON
+    let dist = javaSdk.libraries.dist(release, schema)
+    let artifacts = ["dagger-clients-core", "dagger-java-sdk"]
+    let want = artifacts.reduce([] :: [String!]!) { files, a =>
+      let base = "io/dagger/" + a + "/" + release + "/" + a + "-" + release
+      files + [base + "-javadoc.jar", base + "-sources.jar", base + ".jar", base + ".pom"]
+    }
+    let files = dist.glob("**/*.*").filter { path => path.hasSuffix("/") == false }
+    assert(files.join(" ") == want.join(" "), "the dist holds " + files.join(", "))
+    artifacts.each { a =>
+      let pom = dist.file("io/dagger/" + a + "/" + release + "/" + a + "-" + release + ".pom").contents
+      ["<name>", "<description>", "<url>", "<license>", "<developer>", "<connection>", "<developerConnection>", "<version>" + release + "</version>"].each { want =>
+        assert(pom.contains(want), a + ".pom does not say " + want + ":\n" + pom)
+      }
+    }
+    let corePom = dist.file("io/dagger/dagger-clients-core/" + release + "/dagger-clients-core-" + release + ".pom").contents
+    assert(corePom.contains("<version>[" + release + "]</version>"), "dagger-clients-core does not require dagger-java-sdk " + release + " exactly:\n" + corePom)
+    let script = "set -e\n" +
+      "jar tf dagger-java-sdk/$1/dagger-java-sdk-$1.jar | grep '[.]class$' | sort > /tmp/library\n" +
+      "jar tf dagger-clients-core/$1/dagger-clients-core-$1.jar | grep '[.]class$' | sort > /tmp/core\n" +
+      "comm -12 /tmp/library /tmp/core | sed 's/^/in both jars: /'\n" +
+      "grep -v '^io/dagger/client/modules/core/' /tmp/core | sed 's/^/outside core in the core jar: /' || true\n" +
+      "grep '^io/dagger/client/modules/' /tmp/library | sed 's/^/core in the library jar: /' || true\n" +
+      "unzip -p dagger-java-sdk/$1/dagger-java-sdk-$1.jar io/dagger/client/Version.class | grep -aq \"v$1\" || echo 'Version is not v'$1\n"
+    let found = container
+      .from("maven:3.9.9-eclipse-temurin-21-alpine@sha256:4cbb8bf76c46b97e028998f2486ed014759a8e932480431039bdb93dffe6813e")
+      .withDirectory("/dist", dist)
+      .withWorkdir("/dist/io/dagger")
+      .withExec(["sh", "-c", script, "-", release])
+      .stdout
+    assert(found == "", found)
+    javaSdk.libraries.check(dist)
+  }
+
+  """
   The image a single-FROM Dockerfile under runtime/images names.
   """
   let runtimeImage(ws: Workspace!, name: String!): String! {
