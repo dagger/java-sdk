@@ -166,8 +166,47 @@ class KotlinProcessingTest {
     assertThat(entrypoint())
         .contains("parentFields = ModuleDispatcher.fields(parentJson, ")
         .contains("text = JsonConverter.fromJSON(parentFields.get(\"text\"), String.class);")
-        .contains("obj = new Greeting(text, length, isLoud);")
+        .contains("return new Greeting(text, length, isLoud);")
+        .contains("Greeting obj = rebuildGreeting(parentJson);")
         .contains("String res = obj.shout();");
+  }
+
+  /**
+   * JSON-B would leave their final fields unset too. A JSON null, such as an absent argument's, is
+   * null.
+   */
+  @Test
+  void aKotlinObjectInAnArgumentAListOrAPropertyIsRebuiltToo() throws Exception {
+    String party =
+        """
+        package demo;
+
+        @kotlin.Metadata()
+        @io.dagger.module.annotation.Object()
+        public final class Party {
+          private final java.util.List<demo.Greeting> greetings = null;
+          private final demo.Greeting host = null;
+
+          public Party(java.util.List<demo.Greeting> greetings, demo.Greeting host) {}
+
+          public final java.util.List<demo.Greeting> getGreetings() { return null; }
+
+          public final demo.Greeting getHost() { return null; }
+
+          @io.dagger.module.annotation.Function()
+          public final demo.Party welcome(demo.Greeting guest) { return null; }
+        }
+        """;
+
+    process(Map.of("Metadata", METADATA, "Greeting", GREETING, "Party", party));
+
+    assertThat(entrypoint())
+        .contains("greetings.add(rebuildGreeting(greetings_item));")
+        .contains("host = rebuildGreeting(parentFields.get(\"host\"));")
+        .contains("guest = rebuildGreeting(inputArgs.get(\"guest\"));")
+        .contains("if (!ModuleDispatcher.isNull(parentFields.get(\"greetings\"))) {")
+        .contains("if (ModuleDispatcher.isNull(parentJson)) {\n      return null;")
+        .contains("Party obj = rebuildParty(parentJson);");
   }
 
   @Test

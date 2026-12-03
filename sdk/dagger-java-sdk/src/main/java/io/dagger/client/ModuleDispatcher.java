@@ -201,6 +201,16 @@ public final class ModuleDispatcher {
     return fields;
   }
 
+  /** Whether the JSON value is null. */
+  public static boolean isNull(Scalar<String> json) {
+    return read(json).getValueType() == JsonValue.ValueType.NULL;
+  }
+
+  /** The elements of a JSON array, in order. */
+  public static <J extends Scalar<String>> List<J> elements(J array, Function<String, J> json) {
+    return read(array).asJsonArray().stream().map(value -> json.apply(value.toString())).toList();
+  }
+
   private static JsonValue read(Scalar<String> json) {
     try (JsonReader reader = Json.createReader(new StringReader(json.convert()))) {
       return reader.readValue();

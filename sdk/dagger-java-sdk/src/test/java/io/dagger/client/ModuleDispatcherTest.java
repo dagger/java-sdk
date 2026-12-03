@@ -420,6 +420,20 @@ class ModuleDispatcherTest {
     assertThat(fields.get("tags").convert()).isEqualTo("[\"a\"]");
   }
 
+  @Test
+  void aJsonNullIsNullAndAnObjectIsNot() {
+    assertThat(ModuleDispatcher.isNull(TestJson.from("null"))).isTrue();
+    assertThat(ModuleDispatcher.isNull(TestJson.from("{}"))).isFalse();
+  }
+
+  @Test
+  void anArraysElementsAreItsJsonValuesInOrder() {
+    List<TestJson> elements =
+        ModuleDispatcher.elements(TestJson.from("[{\"text\":\"hi\"},2]"), TestJson::from);
+
+    assertThat(elements).extracting(TestJson::convert).containsExactly("{\"text\":\"hi\"}", "2");
+  }
+
   private static TestJson toJson(Object value) throws Exception {
     return TestJson.from(JsonConverter.toJSON(value).convert());
   }
