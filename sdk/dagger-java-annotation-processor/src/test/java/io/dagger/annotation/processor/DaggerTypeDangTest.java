@@ -61,7 +61,6 @@ class DaggerTypeDangTest {
   void aClassNamedApartFromItsTypeRendersByItsGraphQLType() {
     String name = JsonValue.class.getName();
     assertThat(declared(name).toDangTypeDef()).isEqualTo("typeDef.withScalar(\"JSONValue\")");
-    assertThat(declared(name).toDaggerTypeDef().toString()).contains("withScalar(\"JSONValue\")");
   }
 
   @Test
@@ -85,7 +84,6 @@ class DaggerTypeDangTest {
     assertThat(type.toDangTypeDef())
         .isEqualTo(
             "typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)).withOptional(true)");
-    assertThat(type.toDaggerTypeDef().toString()).endsWith(".withOptional(true)");
   }
 
   @Test

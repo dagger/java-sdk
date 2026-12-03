@@ -471,18 +471,17 @@ type E2e {
       "/" + newModulePath + "/src/main/java/io/dagger/modules/newapp/NewApp.java",
       nullableReturnSource,
     )
-    let generated = javaSdk
+    let module = javaSdk
       .generateScope(withSource, isModule: true, name: newModuleName, clients: [])
-      .file("/" + newModulePath + "/" + entrypointPath)
-      .contents
+      .directory("/" + newModulePath)
 
     assertContains(
-      generated,
+      module.file(dangEntrypointPath + "/main.dang").contents,
       "withObject(\"Directory\").withOptional(true)",
       "an Optional<Directory> return should register an optional Directory return type",
     )
     assertContains(
-      generated,
+      module.file(entrypointPath).contents,
       "res.orElse(null)",
       "the Optional return should be unwrapped before serialization",
     )
@@ -494,8 +493,7 @@ type E2e {
   A module compiles against the core client package: core() over the session
   Dagger.dag() holds, core(session) over a session it names, and core types
   imported from io.dagger.client.modules.core. Generation writes core under
-  clients/core and nothing under sdk/src/generated, the entrypoint the
-  annotation processor writes enters core by name, and a plain Maven build of
+  clients/core and nothing under sdk/src/generated, and a plain Maven build of
   the module compiles. A pom.xml that still compiles sdk/src/generated/java is
   refused by name.
   """
@@ -510,10 +508,6 @@ type E2e {
     let module = generated.directory("/" + newModulePath)
     assert(module.exists(corePackagePath + "/Core.java"), "core was not generated under " + corePackagePath)
     assert(module.exists("sdk/src/generated") == false, "core was generated under sdk/src/generated too")
-    assertContainsAll(module.file(entrypointPath).contents, [
-      "import static io.dagger.client.modules.core.Core.core;",
-      "core().module()",
-    ])
     let built = mavenCompile(module)
     assert(built.exitCode == 0, "the module did not compile against the core client:\n" + built.stdout)
 

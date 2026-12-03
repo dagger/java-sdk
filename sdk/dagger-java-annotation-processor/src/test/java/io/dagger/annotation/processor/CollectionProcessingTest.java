@@ -196,16 +196,6 @@ class CollectionProcessingTest {
                 "        .withCollectionDelta(\"selection\")",
                 "        .withCollectionGet(\"find\")",
                 "        .withFunction("));
-    assertThat(entrypoint())
-        .contains(
-            String.join(
-                "\n",
-                "            core().typeDef().withObject(\"Items\")",
-                "                .withCollection()",
-                "                .withCollectionKeys(\"names\")",
-                "                .withCollectionDelta(\"selection\")",
-                "                .withCollectionGet(\"find\")",
-                "                .withFunction("));
   }
 
   /** Without the markers, the engine looks for members named keys and get. */
@@ -237,9 +227,6 @@ class CollectionProcessingTest {
     assertThat(dang).contains("typeDef.withObject(\"Items\")\n        .withCollection\n");
     assertThat(dang)
         .doesNotContain("withCollectionKeys", "withCollectionGet", "withCollectionDelta");
-    assertThat(entrypoint())
-        .contains(".withCollection()")
-        .doesNotContain("withCollectionKeys", "withCollectionGet", "withCollectionDelta");
   }
 
   /** Markers outside a collection would make the engine refuse the object, so none are sent. */
@@ -268,7 +255,6 @@ class CollectionProcessingTest {
         """;
 
     assertThat(process(Map.of("Main", main))).doesNotContain("withCollection");
-    assertThat(entrypoint()).doesNotContain("withCollection");
   }
 
   /** Only a collection's functions can return their receiver with a base the engine handed in. */
@@ -442,9 +428,7 @@ class CollectionProcessingTest {
     return Files.readString(classes.resolve("dagger/entrypoint/main.dang"));
   }
 
-  /**
-   * The Java entrypoint the last {@link #process} generated, whose register() serves the runtime.
-   */
+  /** The Java entrypoint the last {@link #process} generated. */
   private String entrypoint() throws IOException {
     return Files.readString(out.resolve("generated/io/dagger/gen/entrypoint/Entrypoint.java"));
   }
