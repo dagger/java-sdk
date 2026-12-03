@@ -169,13 +169,17 @@ type StandaloneChecks {
   }
 
   """
-  The libraries a release publishes: each artifact's four files and nothing
-  else, poms with what Maven Central requires, core requiring the library at
-  exactly its version, Version in the library, and no class in both jars.
-  Each library then compiles a class on its own.
+  The libraries a release and a snapshot publish: each artifact's four files
+  and nothing else, poms with what Maven Central requires, core requiring the
+  library at exactly its version, Version in the library without -SNAPSHOT,
+  and no class in both jars. Each library then compiles a class on its own.
   """
   pub librariesDistCheck: Void @check {
-    let release = "1.0.0-beta.1"
+    librariesDist("1.0.0-beta.1")
+    librariesDist("1.0.0-beta.1-SNAPSHOT")
+  }
+
+  let librariesDist(release: String!): Void {
     let schema = directory
       .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
       .asModuleSource
@@ -202,12 +206,13 @@ type StandaloneChecks {
       "comm -12 /tmp/library /tmp/core | sed 's/^/in both jars: /'\n" +
       "grep -v '^io/dagger/client/modules/core/' /tmp/core | sed 's/^/outside core in the core jar: /' || true\n" +
       "grep '^io/dagger/client/modules/' /tmp/library | sed 's/^/core in the library jar: /' || true\n" +
-      "unzip -p dagger-java-sdk/$1/dagger-java-sdk-$1.jar io/dagger/client/Version.class | grep -aq \"v$1\" || echo 'Version is not v'$1\n"
+      "unzip -p dagger-java-sdk/$1/dagger-java-sdk-$1.jar io/dagger/client/Version.class | grep -aq \"v$2\" || echo 'Version is not v'$2\n" +
+      "unzip -p dagger-java-sdk/$1/dagger-java-sdk-$1.jar io/dagger/client/Version.class | grep -aq SNAPSHOT && echo 'Version names a SNAPSHOT' || true\n"
     let found = container
       .from("maven:3.9.9-eclipse-temurin-21-alpine@sha256:4cbb8bf76c46b97e028998f2486ed014759a8e932480431039bdb93dffe6813e")
       .withDirectory("/dist", dist)
       .withWorkdir("/dist/io/dagger")
-      .withExec(["sh", "-c", script, "-", release])
+      .withExec(["sh", "-c", script, "-", release, release.trimSuffix("-SNAPSHOT")])
       .stdout
     assert(found == "", found)
     javaSdk.libraries.check(dist)

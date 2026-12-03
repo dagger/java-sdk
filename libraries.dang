@@ -11,7 +11,8 @@ type Libraries {
   """
   pub dist(
     """
-    The release version, without a leading v.
+    The release version, or a -SNAPSHOT of it, without a leading v. Version
+    names the release: the library asks the CLI for that engine.
     """
     version: String!,
     """
@@ -19,7 +20,7 @@ type Libraries {
     """
     schema: File!,
   ): Directory! {
-    let generated = sdkCodegen(schema, "libraries", null, "v" + version)
+    let generated = sdkCodegen(schema, "libraries", null, "v" + version.trimSuffix("-SNAPSHOT"))
       .directory("/dagger-io/dagger-java-sdk/target/generated-sources/dagger")
     let coreDependency = "\n    <dependencies>" +
       "\n        <dependency>" +
