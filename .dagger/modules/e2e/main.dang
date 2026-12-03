@@ -33,24 +33,16 @@ type E2e {
   let clientDepPath: String! = fixtureRoot + "/clients/dep"
   let clientDepPackagePath: String! = "clients/client-dep/src/main/java/io/dagger/client/modules/clientdep"
 
-  # A git client, because a local module source carries no commit and so can
-  # never show a pin, at an immutable tag so the commit asserted on cannot move.
-  # It gets a module name of its own rather than sharing one: the dependency
-  # gives the module a schema of its own, and the SDK jars are installed under a
-  # per-module-name version, so a shared name would put two different SDK builds
-  # on one Maven coordinate.
-  let gitAppName: String! = "git-app"
-  let gitAppPath: String! = outputRoot + "/" + gitAppName
-  let gitClientRef: String! = "github.com/dagger/sdk-helpers@v1.0.2"
-  let gitClientName: String! = "sdk-helpers"
-  let gitClientPin: String! = "e5e38a5f0778c5a804931d95e5d0d9953668049a"
-
-  # A client whose constructor arguments may all be omitted. Its own module name
-  # for the same reason as gitAppName. The Java identifiers in
-  # clientOptionalArgsSource are derived from this name by hand.
+  # A client whose constructor arguments may all be omitted. It gets a module
+  # name of its own rather than sharing one: the client gives the module an SDK
+  # build of its own, and the SDK jars are installed under a per-module-name
+  # version, so a shared name would put two different SDK builds on one Maven
+  # coordinate. The Java identifiers in clientOptionalArgsSource are derived from
+  # this name by hand.
   let clientDefaultsPath: String! = fixtureRoot + "/clients/defaults"
   let defaultsAppName: String! = "defaults-app"
   let defaultsAppPath: String! = outputRoot + "/" + defaultsAppName
+  let clientDefaultsPackagePath: String! = "clients/client-defaults/src/main/java/io/dagger/client/modules/clientdefaults"
 
   let vendoredBindings: String! = "sdk/src/main/java/io/dagger/client/Dagger.java"
   let corePackagePath: String! = "clients/core/src/main/java/io/dagger/client/modules/core"
@@ -63,6 +55,13 @@ type E2e {
   """
   let entrypointManifest(name: String!): String! {
     "name = \"" + name + "\"\n\n[entrypoint]\nkind = \"dang\"\nsource = \"./" + dangEntrypointPath + "\"\n"
+  }
+
+  """
+  The manifest of a module that names the removed runtime.
+  """
+  let runtimeManifest(name: String!): String! {
+    "name = \"" + name + "\"\nengineVersion = \"" + floorVersion + "\"\n\n[runtime]\n  source = \"github.com/dagger/java-sdk/runtime\"\n"
   }
 
   let floorVersion: String! = "v1.0.0-beta.26"
@@ -250,59 +249,39 @@ type E2e {
   }
 
   """
-  With dangEntrypoint = false, a new module names this repository's runtime and
-  gets no Dang entrypoint.
-  """
-  generateScopeRuntimeCheck(ws: Workspace!): Void @check {
-    let generated = javaSdk(dangEntrypoint: false)
-      .generateScope(ws.withWorkdir(newModulePath), isModule: true, name: newModuleName, clients: [])
-    assertContainsAll(generated.file("/" + newModulePath + "/dagger-module.toml").contents, [
-      "name = \"" + newModuleName + "\"",
-      "engineVersion = \"",
-      "[runtime]",
-      "source = \"github.com/dagger/java-sdk/runtime\"",
-    ])
-    assertNotContains(generated.file("/" + newModulePath + "/dagger-module.toml").contents, "[entrypoint]", "a module on the runtime got an entrypoint")
-    assert(
-      generated.directory("/" + newModulePath).exists(dangEntrypointPath) == false,
-      "a module on the runtime got a Dang entrypoint",
-    )
-    null
-  }
-
-  """
-  An existing module keeps the runtime it has until dangEntrypoint = true
-  migrates it; a module on the entrypoint keeps it, and dangEntrypoint = false
-  is refused for it rather than leaving a manifest that names a stale
-  entrypoint. A module with the entrypoint refuses the manifest settings its
-  manifest has no place for.
+  A module that names the removed runtime moves to the Dang entrypoint on the
+  next generation and stays there, and dangEntrypoint = true and lock = true
+  change nothing. dangEntrypoint = false is refused. A module refuses the
+  manifest settings the entrypoint manifest has no place for.
   """
   entrypointSelectionCheck(ws: Workspace!): Void @check {
     let manifestPath = "/" + newModulePath + "/dagger-module.toml"
-    let onRuntime = javaSdk(dangEntrypoint: false)
-      .generateScope(ws.withWorkdir(newModulePath), isModule: true, name: newModuleName, clients: [])
-    let kept = javaSdk.generateScope(onRuntime, isModule: true, name: newModuleName, clients: [])
-    assertContains(kept.file(manifestPath).contents, "[runtime]", "an existing module left its runtime without dangEntrypoint = true")
+    let scaffolded = javaSdk.generateScope(ws.withWorkdir(newModulePath), isModule: true, name: newModuleName, clients: [])
+    let onRuntime = scaffolded.withNewFile(manifestPath, runtimeManifest(newModuleName))
 
-    let migrated = javaSdk(dangEntrypoint: true)
-      .generateScope(onRuntime, isModule: true, name: newModuleName, clients: [])
+    let migrated = javaSdk.generateScope(onRuntime, isModule: true, name: newModuleName, clients: [])
     assert(
       migrated.file(manifestPath).contents == entrypointManifest(newModuleName),
-      "dangEntrypoint = true did not migrate the module:\n" + migrated.file(manifestPath).contents,
+      "a module on the runtime did not move to the entrypoint:\n" + migrated.file(manifestPath).contents,
     )
-    let regenerated = javaSdk.generateScope(migrated, isModule: true, name: newModuleName, clients: [])
+    let regenerated = javaSdk(dangEntrypoint: true).generateScope(migrated, isModule: true, name: newModuleName, clients: [])
     assert(
       regenerated.withWorkdir(".").changes(migrated.withWorkdir(".")).isEmpty,
-      "a module on the entrypoint did not stay on it",
+      "a module on the entrypoint did not stay on it with dangEntrypoint = true",
+    )
+    let locked = javaSdk(lock: true).generateScope(migrated, isModule: true, name: newModuleName, clients: [])
+    assert(
+      locked.withWorkdir(".").changes(migrated.withWorkdir(".")).isEmpty,
+      "lock = true changed a module on the entrypoint",
     )
 
     let refused = javaSdk(dangEntrypoint: false)
       .generateScope(migrated, isModule: true, name: newModuleName, clients: [])
       .cwd rescue { err: Error => err.message }
-    assertContains(refused, "set dangEntrypoint = true", "moving a module off its entrypoint was not refused: " + refused)
+    assertContains(refused, "dangEntrypoint = false is refused", "dangEntrypoint = false was not refused: " + refused)
 
-    let included = onRuntime.withNewFile(manifestPath, onRuntime.file(manifestPath).contents.replace("[runtime]", "include = [\"../shared\"]\n\n[runtime]"))
-    let withInclude = javaSdk(dangEntrypoint: true)
+    let included = onRuntime.withNewFile(manifestPath, runtimeManifest(newModuleName).replace("[runtime]", "include = [\"../shared\"]\n\n[runtime]"))
+    let withInclude = javaSdk
       .generateScope(included, isModule: true, name: newModuleName, clients: [])
       .cwd rescue { err: Error => err.message }
     assertContains(withInclude, "cannot carry (include)", "an include the entrypoint manifest drops was not refused: " + withInclude)
@@ -311,10 +290,9 @@ type E2e {
   }
 
   """
-  A pre-1.0 module is migrated: the contents of its dagger.json move into a
-  dagger-module.toml, the runtime it already named is preserved rather than
-  replaced by this SDK's own, and the dagger.json is removed so two manifest
-  files cannot disagree.
+  A pre-1.0 module on the engine's builtin java runtime moves to the Dang
+  entrypoint: its dagger.json is replaced by a dagger-module.toml that names
+  the entrypoint, so two manifest files cannot disagree.
   """
   generateScopeMigrateCheck(ws: Workspace!): Void @check {
     # Built from a generated module rather than a committed stub, because
@@ -347,65 +325,9 @@ type E2e {
       contains(changes.removedPaths, newModulePath + "/dagger.json"),
       "migration should remove the pre-1.0 dagger.json",
     )
-    assertContainsAll(migrated.file("/" + newModulePath + "/dagger-module.toml").contents, [
-      "name = \"" + newModuleName + "\"",
-      "source = \"java\"",
-    ])
-
-    null
-  }
-
-  """
-  In a module scope the client set becomes the module's dependency set: the
-  client is recorded in the manifest and its types reach the generated bindings,
-  and a client that is no longer requested is dropped from both. A scope without
-  a module and without clients is left alone.
-  """
-  generateScopeClientsCheck(ws: Workspace!): Void @check {
-    let root = ws.withWorkdir(".")
-    let scoped = ws.withWorkdir(clientAppPath)
-    let manifestPath = clientAppPath + "/dagger-module.toml"
-    let bindingsDir = clientAppPath + "/" + corePackagePath
-    let client = ws.moduleSource("/" + clientDepPath)
-
-    let untouched = javaSdk
-      .generateScope(scoped, isModule: false, name: clientAppName, clients: [])
-      .withWorkdir(".")
-      .changes(root)
-    assert(untouched.isEmpty, "a scope without a module should not be generated")
-
-    let withClient = javaSdk(dangEntrypoint: false).generateScope(scoped, isModule: true, name: clientAppName, clients: [client])
-    assertContainsAll(withClient.file("/" + manifestPath).contents, [
-      "[[dependencies]]",
-      "name = \"client-dep\"",
-      # A local client is recorded relative to the manifest, not to the
-      # workspace root the SDK does its work from.
-      "source = \"../../fixtures/clients/dep\"",
-    ])
-    assertNotContains(
-      withClient.file("/" + manifestPath).contents,
-      "pin =",
-      "a client should not be pinned unless the SDK is locked",
-    )
-
-    # The payoff: because the client is recorded as a dependency, the module's
-    # introspection schema carries its types and so do the generated bindings.
-    let bindings = withClient.directory("/" + bindingsDir).entries
     assert(
-      bindings.filter { entry => entry.contains("ClientDep") }.length > 0,
-      "no ClientDep binding under " + bindingsDir + ", only: " + bindings.join(", "),
-    )
-
-    let withoutClient = javaSdk(dangEntrypoint: false).generateScope(withClient, isModule: true, name: clientAppName, clients: [])
-    assertNotContains(
-      withoutClient.file("/" + manifestPath).contents,
-      "client-dep",
-      "removing the last client should drop the dependency",
-    )
-    assert(
-      withoutClient.directory("/" + bindingsDir).entries
-        .filter { entry => entry.contains("ClientDep") }.length == 0,
-      "removing the client should drop its types from the bindings",
+      migrated.file("/" + newModulePath + "/dagger-module.toml").contents == entrypointManifest(newModuleName),
+      "a pre-1.0 module did not move to the entrypoint:\n" + migrated.file("/" + newModulePath + "/dagger-module.toml").contents,
     )
 
     null
@@ -471,11 +393,14 @@ type E2e {
   entrypointMigrationCheck(ws: Workspace!): Void @check {
     let client = ws.moduleSource("/" + clientDepPath)
     let appRoot = "/" + clientAppPath
-    let scaffolded = javaSdk(dangEntrypoint: false)
-      .generateScope(ws.withWorkdir(clientAppPath), isModule: true, name: clientAppName, clients: [client])
-    assertContains(scaffolded.file(appRoot + "/dagger-module.toml").contents, "name = \"client-dep\"", "the module on the runtime has no dependency to migrate")
+    let scaffolded = javaSdk
+      .generateScope(ws.withWorkdir(clientAppPath), isModule: true, name: clientAppName, clients: [])
+      .withNewFile(
+        appRoot + "/dagger-module.toml",
+        runtimeManifest(clientAppName) + "\n[[dependencies]]\n  name = \"client-dep\"\n  source = \"../../fixtures/clients/dep\"\n",
+      )
 
-    let migrated = javaSdk(dangEntrypoint: true)
+    let migrated = javaSdk
       .generateScope(scaffolded, isModule: true, name: clientAppName, clients: [client])
     assert(
       migrated.file(appRoot + "/dagger-module.toml").contents == entrypointManifest(clientAppName),
@@ -483,7 +408,7 @@ type E2e {
     )
     assert(migrated.directory(appRoot).exists(clientDepPackagePath + "/ClientDep.java"), "the migrated module has no package for its client")
 
-    let refused = javaSdk(dangEntrypoint: true)
+    let refused = javaSdk
       .generateScope(scaffolded, isModule: true, name: clientAppName, clients: [])
       .cwd rescue { err: Error => err.message }
     assertContains(
@@ -503,7 +428,7 @@ type E2e {
   """
   clientOptionalArgsCheck(ws: Workspace!): Void @check {
     let client = ws.moduleSource("/" + clientDefaultsPath)
-    let scaffolded = javaSdk(dangEntrypoint: false).generateScope(
+    let scaffolded = javaSdk.generateScope(
       ws.withWorkdir(defaultsAppPath),
       isModule: true,
       name: defaultsAppName,
@@ -513,59 +438,19 @@ type E2e {
       "/" + defaultsAppPath + "/src/main/java/io/dagger/modules/defaultsapp/DefaultsApp.java",
       clientOptionalArgsSource,
     )
-    let bindings = javaSdk(dangEntrypoint: false)
+    let entry = javaSdk
       .generateScope(withSource, isModule: true, name: defaultsAppName, clients: [client])
-      .file("/" + defaultsAppPath + "/" + corePackagePath + "/Core.java")
+      .file("/" + defaultsAppPath + "/" + clientDefaultsPackagePath + "/ClientDefaults.java")
       .contents
 
-    assertContainsAll(bindings, [
-      "public ClientDefaults clientDefaults() {",
-      "public ClientDefaults clientDefaults(ClientDefaultsArguments optArgs) {",
+    assertContainsAll(entry, [
+      "public static ClientDefaults clientDefaults() {",
+      "public static ClientDefaults clientDefaults(ClientDefaultsArguments optArgs) {",
     ])
     assertNotContains(
-      bindings,
+      entry,
       "clientDefaults(String name",
       "an argument with a default should not be a required parameter",
-    )
-
-    null
-  }
-
-  """
-  A git client is recorded at the ref it was requested with, and the commit it
-  resolved to is written as a pin only while the SDK is locked: generating
-  unlocked leaves the dependency unpinned, and doing so again after a locked
-  generation drops the pin that one recorded.
-  """
-  generateScopeLockCheck(ws: Workspace!): Void @check {
-    let client = moduleSource(gitClientRef, refPin: gitClientPin)
-    let scoped = ws.withWorkdir(gitAppPath)
-    let manifestPath = "/" + gitAppPath + "/dagger-module.toml"
-
-    let unlocked = javaSdk(dangEntrypoint: false).generateScope(scoped, isModule: true, name: gitAppName, clients: [client])
-    assertContainsAll(unlocked.file(manifestPath).contents, [
-      "name = \"" + gitClientName + "\"",
-      "source = \"" + gitClientRef + "\"",
-    ])
-    assertNotContains(
-      unlocked.file(manifestPath).contents,
-      "pin =",
-      "an unlocked generation should not pin a client",
-    )
-
-    let locked = javaSdk(lock: true, dangEntrypoint: false)
-      .generateScope(unlocked, isModule: true, name: gitAppName, clients: [client])
-    assertContains(
-      locked.file(manifestPath).contents,
-      "pin = \"" + gitClientPin + "\"",
-      "a locked generation should record the commit the client resolved to",
-    )
-
-    let unlockedAgain = javaSdk(dangEntrypoint: false).generateScope(locked, isModule: true, name: gitAppName, clients: [client])
-    assertNotContains(
-      unlockedAgain.file(manifestPath).contents,
-      "pin =",
-      "generating unlocked again should drop the recorded pin",
     )
 
     null
@@ -782,6 +667,33 @@ type E2e {
   }
 
   """
+  A module that still names the removed runtime fails to load, with or without
+  runtime config, and the error names the steps that move it to its Dang
+  entrypoint.
+  """
+  removedRuntimeCheck(ws: Workspace!): Void @check {
+    ["", "\n[runtime.config]\n  mavenErrors = true\n"].each { config =>
+      let ran = container
+        .from("registry.dagger.io/engine:" + (version.split("+")[0] ?? version))
+        .withoutEntrypoint
+        .withDirectory("/work/runtime", ws.directory("/runtime"))
+        .withNewFile(
+          "/work/on-runtime/dagger-module.toml",
+          "name = \"on-runtime\"\nengineVersion = \"" + floorVersion + "\"\n\n[runtime]\n  source = \"../runtime\"\n" + config,
+        )
+        .withWorkdir("/work")
+        .withExec(["git", "init", "--quiet"])
+        .withExec(["dagger", "-m", "on-runtime", "functions"], daggerInDaggerNewSession: true, expect: ReturnType.FAILURE)
+      assertContains(
+        ran.stdout + ran.stderr,
+        "github.com/dagger/java-sdk/runtime is removed: set dangEntrypoint = true and run dagger generate",
+        "a module on the removed runtime did not fail with the steps off it, config " + JSON.encode(config) + ":\n" + ran.stdout + ran.stderr,
+      )
+    }
+    null
+  }
+
+  """
   A module that reaches core over the session Dagger.dag() holds and over a
   session it names, with a core type in its signature.
   """
@@ -889,10 +801,10 @@ type E2e {
   let clientOptionalArgsSource: String! {
     "package io.dagger.modules.defaultsapp;\n"
       + "\n"
-      + "import static io.dagger.client.modules.core.Core.core;\n"
+      + "import static io.dagger.client.modules.clientdefaults.ClientDefaults.clientDefaults;\n"
       + "\n"
       + "import io.dagger.client.exception.DaggerQueryException;\n"
-      + "import io.dagger.client.modules.core.Core;\n"
+      + "import io.dagger.client.modules.clientdefaults.ClientDefaults;\n"
       + "import io.dagger.module.annotation.Function;\n"
       + "import io.dagger.module.annotation.Object;\n"
       + "import java.util.concurrent.ExecutionException;\n"
@@ -902,15 +814,17 @@ type E2e {
       + "  @Function\n"
       + "  public String defaults()\n"
       + "      throws ExecutionException, DaggerQueryException, InterruptedException {\n"
-      + "    return core().clientDefaults().greeting();\n"
+      + "    return clientDefaults().greeting();\n"
       + "  }\n"
       + "\n"
       + "  @Function\n"
       + "  public String overridden()\n"
       + "      throws ExecutionException, DaggerQueryException, InterruptedException {\n"
-      + "    return core()\n"
-      + "        .clientDefaults(\n"
-      + "            new Core.ClientDefaultsArguments().withName(\"java\").withTimes(2).withSuffix(\"!\"))\n"
+      + "    return clientDefaults(\n"
+      + "            new ClientDefaults.ClientDefaultsArguments()\n"
+      + "                .withName(\"java\")\n"
+      + "                .withTimes(2)\n"
+      + "                .withSuffix(\"!\"))\n"
       + "        .greeting();\n"
       + "  }\n"
       + "}\n"

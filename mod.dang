@@ -28,14 +28,12 @@ type Mod {
 
   """
   Module-relative directory to write the Dang entrypoint into, or null for a
-  module on the runtime.
+  plain Maven project.
   """
   let dangEntrypoint: String
 
   """
-  The clients generated into packages of their own under clients/<name>, for a
-  module on the Dang entrypoint. A module on the runtime has none: its clients
-  are its dependencies, whose types the engine adds to its schema.
+  The clients generated into packages of their own under clients/<name>.
   """
   let clients: [ModuleSource!]!
 
@@ -411,7 +409,7 @@ type Mod {
 
   """
   The Dang entrypoint: main.dang from the annotation processor, and build.dang,
-  which builds the jar with the images the runtime pins. build.dang runs the
+  which builds the jar with the images runtime/images pins. build.dang runs the
   processor again under the name it ran under here, because the name decides
   which object is the module's.
   """
@@ -507,7 +505,7 @@ type Mod {
   }
 
   """
-  The image a single-FROM Dockerfile of the runtime names, which Dependabot
+  The image a single-FROM Dockerfile under runtime/images names, which Dependabot
   keeps up to date.
   """
   let dockerfileImage(path: String!): String! {
@@ -527,9 +525,7 @@ type Mod {
       return withSdkAndClients(staleClientDirs(committed), vendored, projectCoreSchema, projectSdkVersion, pom)
     }
     requireCoreClientSource(committed)
-    if (dangEntrypoint != null) {
-      refuseDangConfig
-    }
+    refuseDangConfig
     let modSource = ws.moduleSource(workspaceRef(rootPath))
     let name = modSource.moduleName
     let introspectionJSON = modSource.introspectionSchemaJson
@@ -567,9 +563,6 @@ type Mod {
       )
     } else {
       withJava
-    }
-    if (dangEntrypoint == null) {
-      return staged
     }
     let withEntrypoint = staged.withDirectory(workspaceRef(entrypointDir), dangEntrypointDir(processedModule, name))
     let leaf = ws.directory("/", include: [entrypointConfig])

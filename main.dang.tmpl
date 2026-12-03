@@ -3,10 +3,9 @@ Manage Dagger modules that use the Java SDK, and the clients of plain Maven
 projects.
 
 A module vendors the Java SDK as source and commits every file generation
-writes, so the engine generates nothing when it loads the module. A new module
-runs on a Dang entrypoint generated into it. An existing module keeps this
-repository's build/package-only runtime (`github.com/dagger/java-sdk/runtime`)
-until dangEntrypoint = true moves it.
+writes, so the engine generates nothing when it loads the module. A module runs
+on a Dang entrypoint generated into it, and generation moves a module that
+still names a runtime onto it.
 """
 type JavaSdk {
   """
@@ -24,23 +23,16 @@ type JavaSdk {
   vendorSdkJar: Boolean! = false
 
   """
-  Record the commit each git client resolved to as a pin in the module's
-  manifest, so a generated module resolves the same dependencies later. Off by
-  default because a pinned client stops following the branch or tag it was added
-  at until the pin is refreshed. It applies to a module on the runtime: a client
-  of a module on the Dang entrypoint always loads the commit it was generated
-  against.
+  Has no effect: a client always loads the commit it was generated against. A
+  workspace that still sets it keeps loading.
   """
   lock: Boolean! = false
 
   """
-  Generate a Dang entrypoint, so the engine reads the module's types without
-  building it and calls its functions through the dispatch the annotation
-  processor generates. Unset gives new modules the entrypoint and keeps the
-  runtime of existing ones; true migrates an existing module; false keeps the
-  module on github.com/dagger/java-sdk/runtime. A module with the entrypoint
-  gets one package per client under clients/<name>, and its dagger-module.toml
-  holds its name and the entrypoint only.
+  Has no effect when true: every module runs on its generated Dang entrypoint.
+  False is refused, because the runtime it selected,
+  github.com/dagger/java-sdk/runtime, is removed. A workspace that still sets it
+  to true keeps loading.
   """
   dangEntrypoint: Boolean
 
@@ -58,8 +50,8 @@ type JavaSdk {
   }
 
   """
-  Runtime source written into the dagger-module.toml of a new module on the
-  runtime.
+  The removed runtime, which a module may still name until generation moves it
+  to the entrypoint.
   """
   let targetRuntime: String! = "github.com/dagger/java-sdk/runtime"
 
@@ -93,15 +85,13 @@ type JavaSdk {
   """
   Generate one SDK scope: the module at the workspace cwd, when the scope has
   one. A scope with no config is scaffolded from the configured template first.
-  Every module then gets a dagger-module.toml from the manifest builder and is
-  generated; a pre-1.0 dagger.json is migrated into it and removed, so two
-  manifest files cannot disagree. On the runtime, the scope's module clients
-  become the module's dependencies, so the generated bindings include their
-  types. With the Dang entrypoint, each client is generated under
-  clients/<name> and loads its target when the module first calls it, and the
-  manifest names the entrypoint and nothing else. A scope without a module, a
-  plain Maven project, gets the same sdk/ and clients/ tree for its clients,
-  compiled by a profile of its pom.xml, and no module config.
+  Every module is generated on the Dang entrypoint: each client is generated
+  under clients/<name> and loads its target when the module first calls it, and
+  the manifest builder writes a dagger-module.toml that names the entrypoint
+  and nothing else. A pre-1.0 dagger.json is removed, so two manifest files
+  cannot disagree. A scope without a module, a plain Maven project, gets the
+  same sdk/ and clients/ tree for its clients, compiled by a profile of its
+  pom.xml, and no module config.
   """
   generateScope(
     ws: Workspace!,
@@ -110,6 +100,10 @@ type JavaSdk {
     clients: [ModuleSource!]!,
   ): Workspace! {
     checkEngine
+    if (dangEntrypoint == false) {
+      raise "dangEntrypoint = false is refused: github.com/dagger/java-sdk/runtime is removed, " +
+        "and every module runs on its generated Dang entrypoint. Remove it, or set it to true"
+    }
     if (isModule == false) {
       if (clients.length == 0) {
         return ws
@@ -136,44 +130,12 @@ type JavaSdk {
       # The scope cwd is restored on the way out because the engine rejects a
       # generateScope result whose cwd is not the scope.
       let rooted = ws.withWorkdir(".")
-      let hadManifest = hasModuleConfig(ws, scope)
-      let initialized = if (hadManifest) {
+      let initialized = if (hasModuleConfig(ws, scope)) {
         rooted
       } else {
         rooted.withDirectory(scopeRef(scope), moduleTemplate(name))
       }
-      if (usesEntrypoint(initialized, scope, hadManifest)) {
-        entrypointModule(initialized, scope, name, clients)
-      } else {
-        if (hasGeneratedEntrypoint(initialized, scope)) {
-          raise "this module runs on its generated Dang entrypoint: set dangEntrypoint = true, " +
-            "or remove [entrypoint] from dagger-module.toml to move it to the runtime"
-        }
-        let configured = scopeManifest(initialized, scope, name, clients)
-        Mod(
-          rootPath: scope,
-          ws: configured,
-          isModule: true,
-          vendorSdkJar: vendorSdkJar,
-          dangEntrypoint: null,
-          clients: [],
-          clientVersion: "",
-        ).generated.withWorkdir(scope)
-      }
-    }
-  }
-
-  """
-  Whether the module gets the Dang entrypoint. The setting decides when it is
-  set; otherwise a new module gets it, and an existing one keeps what it has.
-  """
-  let usesEntrypoint(ws: Workspace!, scope: String!, hadManifest: Boolean!): Boolean! {
-    if (dangEntrypoint != null) {
-      dangEntrypoint ?? false
-    } else if (hadManifest) {
-      hasGeneratedEntrypoint(ws, scope)
-    } else {
-      true
+      entrypointModule(initialized, scope, name, clients)
     }
   }
 
@@ -254,14 +216,13 @@ type JavaSdk {
     }
     if (refused.length > 0) {
       raise fileName + " has settings a Dang entrypoint cannot carry (" + refused.join(", ") +
-        "): remove them, or set dangEntrypoint = false"
+        "): remove them"
     }
     let uncovered = uncoveredDependencies(manifest, clients)
     if (uncovered.length > 0) {
       raise fileName + " depends on " + uncovered.join(", ") + ", which the scope has no client for: " +
         "a module on the Dang entrypoint reaches other modules through its clients. " +
-        "Add a client for each with dagger module client add, remove it from " + fileName +
-        ", or set dangEntrypoint = false"
+        "Add a client for each with dagger module client add, or remove it from " + fileName
     }
     null
   }
@@ -322,64 +283,6 @@ type JavaSdk {
         ws.file(scopeRef(scope, mainPath)).contents.hasPrefix(entrypointHeader)
     )
   }
-
-  """
-  Write the module's dagger-module.toml from the manifest it already has and the
-  complete client set, and drop a pre-1.0 dagger.json once its contents have
-  moved across. Fields this SDK does not own are carried over by loading the
-  existing manifest rather than building one from nothing.
-  """
-  let scopeManifest(
-    ws: Workspace!,
-    scope: String!,
-    name: String!,
-    clients: [ModuleSource!]!,
-  ): Workspace! {
-    let base = if (scopeHasFile(ws, scope, "dagger-module.toml")) {
-      sdkHelpers.moduleManifest(loadToml: ws.file(scopeRef(scope, "dagger-module.toml")))
-    } else if (scopeHasFile(ws, scope, "dagger.json")) {
-      sdkHelpers.moduleManifest(loadJson: ws.file(scopeRef(scope, "dagger.json")))
-    } else {
-      sdkHelpers.moduleManifest(loadToml: seedManifestFile(name))
-    }
-    # Cleared structurally rather than by name: withoutLegacyRuntimeDependency
-    # matches an unnamed dependency on its source, not on the module name it
-    # resolves to, and resolving the recorded dependencies to read their names
-    # would fail generation on one stale entry instead of dropping it.
-    let configured = clients
-      .reduce(base.withName(name: name).withoutLegacyRuntimeDependencies) { manifest, client =>
-        manifest.withLegacyRuntimeDependency(module: client)
-      }
-    # The builder records a local client relative to ws.cwd, so it runs from the
-    # scope while the caller keeps working from the workspace root. legacyJson is
-    # off because a module of this SDK is configured by its dagger-module.toml
-    # alone — the builder deletes the dagger.json one was migrated from.
-    configured.generate(ws.withWorkdir(scope), lock: lock, legacyJson: false).withWorkdir(".")
-  }
-
-  """
-  The dagger-module.toml a new module on the runtime starts from.
-
-  The builder has one runtime setter per builtin runtime, and this SDK targets
-  its own repository's runtime, so the runtime is named by loading a seed file:
-  the builder accepts a non-builtin runtime on a manifest loaded from a config
-  file and rejects it on one built from nothing. The caller loads this, so what
-  finally lands is the builder's own rendering, not these bytes.
-  """
-  let seedManifestFile(name: String!): File! {
-    let seed = "name = \"" + name + "\"\n"
-      + "engineVersion = \"" + engineVersion + "\"\n"
-      + "\n"
-      + "[runtime]\n"
-      + "  source = \"" + targetRuntime + "\"\n"
-    directory.withNewFile("dagger-module.toml", seed).file("dagger-module.toml")
-  }
-
-  """
-  The live engine version, without the build metadata that changes on every
-  engine build.
-  """
-  let engineVersion: String! { version.split("+")[0] ?? version }
 
   """
   The engine release a module on the entrypoint is staged at, so its bindings
