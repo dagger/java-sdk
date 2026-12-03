@@ -194,6 +194,7 @@ class DangEntrypointRendererTest {
             new FieldInfo[0],
             new FunctionInfo[0],
             Optional.empty(),
+            Optional.empty(),
             false);
 
     String dang =
@@ -265,6 +266,7 @@ class DangEntrypointRendererTest {
             new FieldInfo[0],
             new FunctionInfo[] {fn},
             Optional.empty(),
+            Optional.empty(),
             false);
     return DangEntrypointRenderer.render(
         new ModuleInfo(null, new ObjectInfo[] {object}, Map.of()), "demo", CLIENT_VERSION);
@@ -278,6 +280,7 @@ class DangEntrypointRendererTest {
         new FieldInfo[0],
         new FunctionInfo[0],
         constructor,
+        Optional.empty(),
         false);
   }
 
@@ -384,6 +387,7 @@ class DangEntrypointRendererTest {
             },
             new FunctionInfo[] {greet, lint},
             Optional.of(constructor),
+            Optional.empty(),
             false);
 
     EnumInfo severity =

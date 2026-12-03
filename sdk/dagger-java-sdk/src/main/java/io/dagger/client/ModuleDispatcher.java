@@ -191,6 +191,16 @@ public final class ModuleDispatcher {
             .toString());
   }
 
+  /** The fields of an object's state, by name. */
+  public static <J extends Scalar<String>> Map<String, J> fields(
+      J state, Function<String, J> json) {
+    Map<String, J> fields = new HashMap<>();
+    read(state)
+        .asJsonObject()
+        .forEach((name, value) -> fields.put(name, json.apply(value.toString())));
+    return fields;
+  }
+
   private static JsonValue read(Scalar<String> json) {
     try (JsonReader reader = Json.createReader(new StringReader(json.convert()))) {
       return reader.readValue();

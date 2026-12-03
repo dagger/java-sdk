@@ -156,11 +156,22 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                     || typeElement.getEnclosedElements().stream()
                         .noneMatch(elt -> elt.getKind() == ElementKind.CONSTRUCTOR);
 
-            if (!hasDefaultConstructor) {
-              throw new RuntimeException(
-                  "The class %s must have a public no-argument constructor that calls super()"
-                      .formatted(qName));
-            }
+            boolean kotlin =
+                typeElement.getAnnotationMirrors().stream()
+                    .anyMatch(
+                        a ->
+                            ((TypeElement) a.getAnnotationType().asElement())
+                                .getQualifiedName()
+                                .contentEquals("kotlin.Metadata"));
+            Set<String> getters =
+                kotlin
+                    ? typeElement.getEnclosedElements().stream()
+                        .filter(elt -> elt.getKind() == ElementKind.METHOD)
+                        .filter(elt -> elt.getModifiers().contains(Modifier.PUBLIC))
+                        .filter(elt -> ((ExecutableElement) elt).getParameters().isEmpty())
+                        .map(elt -> elt.getSimpleName().toString())
+                        .collect(Collectors.toSet())
+                    : Set.of();
 
             Optional<FunctionInfo> constructorInfo = Optional.empty();
             if (mainObject) {
@@ -199,13 +210,14 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                     .filter(elt -> elt.getKind() == ElementKind.FIELD)
                     .filter(elt -> !elt.getModifiers().contains(Modifier.TRANSIENT))
                     .filter(elt -> !elt.getModifiers().contains(Modifier.STATIC))
-                    .filter(elt -> !elt.getModifiers().contains(Modifier.FINAL))
+                    .filter(elt -> kotlin || !elt.getModifiers().contains(Modifier.FINAL))
                     .filter(
                         elt ->
                             elt.getModifiers().contains(Modifier.PUBLIC)
                                 || elt.getAnnotation(Function.class) != null
                                 || elt.getAnnotation(Keys.class) != null
-                                || elt.getAnnotation(Delta.class) != null)
+                                || elt.getAnnotation(Delta.class) != null
+                                || hasGetter(getters, elt.getSimpleName().toString()))
                     .map(
                         elt -> {
                           String fieldName = elt.getSimpleName().toString();
@@ -221,6 +233,30 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                           return f;
                         })
                     .toList();
+            // JSON-B leaves final fields unset, so a Kotlin object whose val properties a
+            // constructor takes is rebuilt through that constructor.
+            Set<String> fieldNames =
+                fieldInfoInfos.stream().map(FieldInfo::name).collect(Collectors.toSet());
+            Optional<ParameterInfo[]> fieldsConstructor =
+                typeElement.getEnclosedElements().stream()
+                    .filter(elt -> kotlin && elt.getKind() == ElementKind.CONSTRUCTOR)
+                    .map(ExecutableElement.class::cast)
+                    .filter(constructor -> constructor.getModifiers().contains(Modifier.PUBLIC))
+                    .filter(constructor -> !constructor.getParameters().isEmpty())
+                    .filter(
+                        constructor ->
+                            constructor.getParameters().stream()
+                                .allMatch(p -> fieldNames.contains(p.getSimpleName().toString())))
+                    .max(Comparator.comparingInt(constructor -> constructor.getParameters().size()))
+                    .map(constructor -> parseParameters(constructor).toArray(new ParameterInfo[0]));
+            if (!hasDefaultConstructor && fieldsConstructor.isEmpty()) {
+              String javaRule =
+                  "The class %s must have a public no-argument constructor that calls super()";
+              String kotlinRule =
+                  "The class %s must have a public no-argument constructor, or a public"
+                      + " constructor whose parameters are all public val or var properties";
+              throw new RuntimeException((kotlin ? kotlinRule : javaRule).formatted(qName));
+            }
             List<FunctionInfo> functionInfos =
                 typeElement.getEnclosedElements().stream()
                     .filter(elt -> elt.getKind() == ElementKind.METHOD)
@@ -284,6 +320,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                     fieldInfoInfos.toArray(new FieldInfo[fieldInfoInfos.size()]),
                     functionInfos.toArray(new FunctionInfo[functionInfos.size()]),
                     constructorInfo,
+                    fieldsConstructor,
                     collection));
           }
         }
@@ -389,6 +426,12 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
         .toList();
   }
 
+  /** Kotlin names the getter of a property {@code isX} after the property itself. */
+  private static boolean hasGetter(Set<String> getters, String field) {
+    return getters.contains("get" + Character.toUpperCase(field.charAt(0)) + field.substring(1))
+        || (field.startsWith("is") && getters.contains(field));
+  }
+
   /**
    * Matched by simple name, so that kapt's {@code org.jetbrains.annotations.Nullable} and the Java
    * ones count.
@@ -437,18 +480,12 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
       // all.
       // But if there's a constructor we want to inline it under the function branch.
       if (objectInfo.constructor().isEmpty()) {
-        ClassName objName = ClassName.bestGuess(objectInfo.qualifiedName());
         // The Dang entrypoint declares a constructor for an entry object without one, which
         // answers with its empty state.
         im.beginControlFlow("if (fnName.equals(\"\"))")
             .addStatement("return $T.from($S)", jsonClass, "{}")
             .endControlFlow();
-        im.addStatement("$T clazz = Class.forName($S)", Class.class, objectInfo.qualifiedName())
-            .addStatement(
-                "$T obj = ($T) $T.fromJSON(parentJson, clazz)",
-                objName,
-                objName,
-                JsonConverter.class);
+        im.addCode(receiver(objectInfo));
       }
       var firstFn = true;
       for (var fnInfo : objectInfo.functions()) {
@@ -514,27 +551,83 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
     return f;
   }
 
+  private static CodeBlock receiver(ObjectInfo objectInfo) {
+    ClassName objName = ClassName.bestGuess(objectInfo.qualifiedName());
+    CodeBlock.Builder code = CodeBlock.builder();
+    if (objectInfo.fieldsConstructor().isEmpty()) {
+      return code.addStatement(
+              "$T clazz = Class.forName($S)", Class.class, objectInfo.qualifiedName())
+          .addStatement(
+              "$T obj = ($T) $T.fromJSON(parentJson, clazz)", objName, objName, JsonConverter.class)
+          .build();
+    }
+    ParameterInfo[] parameters = objectInfo.fieldsConstructor().get();
+    // A block, so that the variables named after the fields don't clash with the arguments'.
+    code.addStatement("$T obj", objName)
+        .add("{\n")
+        .indent()
+        .addStatement(
+            "$T<$T, $T> parentFields = $T.fields(parentJson, $T::from)",
+            Map.class,
+            String.class,
+            DaggerType.JSON_CLASS,
+            ModuleDispatcher.class,
+            DaggerType.JSON_CLASS);
+    decodeArguments(code, parameters, "parentFields");
+    return code.addStatement("obj = new $T($L)", objName, argumentList(parameters))
+        .unindent()
+        .add("}\n")
+        .build();
+  }
+
   private static CodeBlock functionInvoke(ObjectInfo objectInfo, FunctionInfo fnInfo) {
     CodeBlock.Builder code = CodeBlock.builder();
     DaggerType returnType = DaggerType.of(fnInfo.returnType());
     CodeBlock fnReturnType = returnType.toJavaType();
 
-    CodeBlock startAsList = CodeBlock.of("$T.asList(", Arrays.class);
-    CodeBlock endAsList = CodeBlock.of(")");
-    CodeBlock empty = CodeBlock.of("");
-
     ClassName objName = ClassName.bestGuess(objectInfo.qualifiedName());
     if (objectInfo.constructor().isPresent() && !fnInfo.name().equals("<init>")) {
       // the object initialization has been skipped, it has to be done here
-      code.addStatement("$T clazz = Class.forName($S)", Class.class, objectInfo.qualifiedName())
-          .addStatement(
-              "$T obj = ($T) $T.fromJSON(parentJson, clazz)",
-              objName,
-              objName,
-              JsonConverter.class);
+      code.add(receiver(objectInfo));
     }
 
-    for (var parameterInfo : fnInfo.parameters()) {
+    decodeArguments(code, fnInfo.parameters(), "inputArgs");
+
+    boolean returnsVoid = fnInfo.returnType().typeName().equals("void");
+    boolean isConstructor = objectInfo.constructor().isPresent() && fnInfo.name().equals("<init>");
+    if (isConstructor) {
+      code.add("$T res = new $T(", objName, objName);
+    } else if (returnsVoid) {
+      code.add("obj.$L(", fnInfo.qName());
+    } else {
+      code.add(fnReturnType).add(" res = obj.$L(", fnInfo.qName());
+    }
+    code.add(argumentList(fnInfo.parameters())).add(");\n");
+    if (returnsVoid && !isConstructor) {
+      code.addStatement("return $T.toJSON(null)", JsonConverter.class);
+    } else if (objectInfo.isCollection() && !isConstructor) {
+      CodeBlock value = returnType.valueForSerialization("res");
+      code.addStatement(
+          "return $T.collectionResult(parentJson, obj, $L, $T.toJSON($L), $T::from)",
+          ModuleDispatcher.class,
+          value,
+          JsonConverter.class,
+          value,
+          DaggerType.JSON_CLASS);
+    } else {
+      code.addStatement(
+          "return $T.toJSON($L)", JsonConverter.class, returnType.valueForSerialization("res"));
+    }
+
+    return code.build();
+  }
+
+  private static void decodeArguments(
+      CodeBlock.Builder code, ParameterInfo[] parameters, String source) {
+    CodeBlock startAsList = CodeBlock.of("$T.asList(", Arrays.class);
+    CodeBlock endAsList = CodeBlock.of(")");
+    CodeBlock empty = CodeBlock.of("");
+    for (var parameterInfo : parameters) {
       DaggerType type = DaggerType.of(parameterInfo.type());
       CodeBlock paramType = type.toJavaType();
       CodeBlock classType = type.toClass();
@@ -554,12 +647,13 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
       }
       code.add(paramType)
           .add(" $L = $L;\n", parameterInfo.name(), defaultValue)
-          .beginControlFlow("if (inputArgs.get($S) != null)", parameterInfo.name())
+          .beginControlFlow("if ($L.get($S) != null)", source, parameterInfo.name())
           .addStatement(
               CodeBlock.builder()
                   .add("$L = ", parameterInfo.name())
                   .add(type.isList() ? startAsList : empty)
-                  .add("$T.fromJSON(inputArgs.get($S), ", JsonConverter.class, parameterInfo.name())
+                  .add(
+                      "$T.fromJSON($L.get($S), ", JsonConverter.class, source, parameterInfo.name())
                   .add(classType)
                   .add(")")
                   .add(type.isList() ? endAsList : empty)
@@ -580,46 +674,20 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
             parameterInfo.name());
       }
     }
+  }
 
-    boolean returnsVoid = fnInfo.returnType().typeName().equals("void");
-    boolean isConstructor = objectInfo.constructor().isPresent() && fnInfo.name().equals("<init>");
-    if (isConstructor) {
-      code.add("$T res = new $T(", objName, objName);
-    } else if (returnsVoid) {
-      code.add("obj.$L(", fnInfo.qName());
-    } else {
-      code.add(fnReturnType).add(" res = obj.$L(", fnInfo.qName());
-    }
-    code.add(
-            CodeBlock.join(
-                Arrays.stream(fnInfo.parameters())
-                    .map(
-                        p ->
-                            CodeBlock.of(
-                                "$L",
-                                p.optional()
-                                    ? CodeBlock.of("$L_opt", p.name())
-                                    : CodeBlock.of("$L", p.name())))
-                    .collect(Collectors.toList()),
-                ", "))
-        .add(");\n");
-    if (returnsVoid && !isConstructor) {
-      code.addStatement("return $T.toJSON(null)", JsonConverter.class);
-    } else if (objectInfo.isCollection() && !isConstructor) {
-      CodeBlock value = returnType.valueForSerialization("res");
-      code.addStatement(
-          "return $T.collectionResult(parentJson, obj, $L, $T.toJSON($L), $T::from)",
-          ModuleDispatcher.class,
-          value,
-          JsonConverter.class,
-          value,
-          DaggerType.JSON_CLASS);
-    } else {
-      code.addStatement(
-          "return $T.toJSON($L)", JsonConverter.class, returnType.valueForSerialization("res"));
-    }
-
-    return code.build();
+  private static CodeBlock argumentList(ParameterInfo[] parameters) {
+    return CodeBlock.join(
+        Arrays.stream(parameters)
+            .map(
+                p ->
+                    CodeBlock.of(
+                        "$L",
+                        p.optional()
+                            ? CodeBlock.of("$L_opt", p.name())
+                            : CodeBlock.of("$L", p.name())))
+            .collect(Collectors.toList()),
+        ", ");
   }
 
   public static TypeKind getTypeKind(String name) {

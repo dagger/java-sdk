@@ -74,6 +74,7 @@ class EntrypointGenerationTest {
               function("fresh", "never"), function("session", "session"), function("hourly", "1h")
             },
             Optional.empty(),
+            Optional.empty(),
             false);
     return DaggerModuleAnnotationProcessor.generate(
             new ModuleInfo(null, new ObjectInfo[] {hello}, Map.of()))

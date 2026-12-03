@@ -407,6 +407,19 @@ class ModuleDispatcherTest {
         .isSameAs(resultJson);
   }
 
+  /** The entrypoint rebuilds a Kotlin object through its constructor from these values. */
+  @Test
+  void anObjectsFieldsAreItsJsonValuesByName() {
+    Map<String, TestJson> fields =
+        ModuleDispatcher.fields(
+            TestJson.from("{\"text\":\"hi\",\"length\":2,\"tags\":[\"a\"]}"), TestJson::from);
+
+    assertThat(fields).containsOnlyKeys("text", "length", "tags");
+    assertThat(fields.get("text").convert()).isEqualTo("\"hi\"");
+    assertThat(fields.get("length").convert()).isEqualTo("2");
+    assertThat(fields.get("tags").convert()).isEqualTo("[\"a\"]");
+  }
+
   private static TestJson toJson(Object value) throws Exception {
     return TestJson.from(JsonConverter.toJSON(value).convert());
   }
