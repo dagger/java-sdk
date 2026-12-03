@@ -25,6 +25,23 @@ class KotlinApp {
   @Function
   fun greeting(name: String, mood: Mood): Greeting =
     Greeting(if (mood == Mood.CHEERFUL) "Hello, $name!" else "Hi, $name.", mood)
+
+  /**
+   * Gathers a host's greetings.
+   *
+   * @param host who hosts
+   */
+  @Function
+  fun party(host: String): Party =
+    Party(listOf(greeting(host, Mood.CALM)), greeting(host, Mood.CHEERFUL))
+
+  /**
+   * Welcomes a guest, or nobody.
+   *
+   * @param guest who comes, if anyone
+   */
+  @Function
+  fun welcome(guest: Greeting?): String = guest?.text ?: "nobody"
 }
 
 /** A greeting and its mood. */
@@ -38,6 +55,19 @@ data class Greeting(
   /** The greeting, louder. */
   @Function
   fun shout(): String = text.uppercase()
+}
+
+/** A host's greeting and the greetings of a party. */
+@Object
+data class Party(
+  /** The greetings. */
+  val greetings: List<Greeting>,
+  /** The host's greeting. */
+  val host: Greeting,
+) {
+  /** The host's greeting, louder, and the first greeting. */
+  @Function
+  fun summary(): String = "${host.shout()} ${greetings.first().text}"
 }
 
 /** How to greet. */

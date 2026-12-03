@@ -398,7 +398,9 @@ The processor reads Kotlin through kapt's stubs:
   field.
 - To call a function on an object, the entrypoint rebuilds the object with the
   public constructor that has the most parameters, all named after properties,
-  such as a data class's primary constructor.
+  such as a data class's primary constructor. It rebuilds such an object the
+  same way when a function takes it as an argument, alone or in a list, and
+  when it is a property of another rebuilt object.
 
 Kotlin features the SDK does not support:
 
@@ -406,12 +408,12 @@ Kotlin features the SDK does not support:
   argument is required. Declare the default with `@Default("2")` too.
 - A `suspend` function: generation fails and names the function. Make it a
   regular function.
-- An object the entrypoint rebuilds through its constructor, such as a data
-  class, as a function's argument, inside a list, or as a property of another
-  object when a function of that outer object is called: the SDK reads it
-  without its constructor. Without a no-argument constructor the call fails;
-  with one, its `val` properties lose their values. Reading the nested schema
-  field itself works.
+- A data class as a property of an object that the entrypoint does not
+  rebuild, such as the module's main object: JSON-B reads that main object
+  without its constructor, and the data class with it. A data class without a
+  no-argument constructor fails the call; one with a no-argument constructor
+  loses the values of its `val` properties. Reading the nested schema field
+  itself works.
 - State in a `var` declared in the class body of an object rebuilt through its
   constructor: the `var` starts from its initial value on each call.
 - Gradle: the template builds with Maven only.

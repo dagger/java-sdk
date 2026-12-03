@@ -78,8 +78,9 @@ type KotlinChecks {
   """
   The fixture's module lists its KDoc as descriptions, and its calls take a
   nullable parameter as an optional argument, return a data class whose
-  properties are fields and whose function runs on them, and take and return
-  an enum.
+  properties are fields and whose function runs on them, take and return an
+  enum, rebuild a data class that holds another and a list of them, and take
+  an absent nullable data class as null.
   """
   pub fixtureCheck(ws: Workspace!): Void @check {
     let pg = playground(fixture(ws).directory("/" + appPath))
@@ -93,6 +94,8 @@ type KotlinChecks {
     assertCall(pg, ["greeting", "--name", "World", "--mood", "CALM", "text"], "Hi, World.")
     assertCall(pg, ["greeting", "--name", "World", "--mood", "CHEERFUL", "mood"], "CHEERFUL")
     assertCall(pg, ["greeting", "--name", "World", "--mood", "CHEERFUL", "shout"], "HELLO, WORLD!")
+    assertCall(pg, ["party", "--host", "Ann", "summary"], "HELLO, ANN! Hi, Ann.")
+    assertCall(pg, ["welcome"], "nobody")
     null
   }
 
