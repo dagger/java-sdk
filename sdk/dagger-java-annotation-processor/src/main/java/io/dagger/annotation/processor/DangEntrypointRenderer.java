@@ -233,7 +233,7 @@ final class DangEntrypointRenderer {
           .append(", ")
           .append(DaggerType.of(parameter.type()).toDangTypeDef());
       // The processor strips Optional<...> from an argument's type and records it here instead.
-      if (parameter.optional() || parameter.nullable()) {
+      if (parameter.optional() || parameter.nullable() || parameter.defaulted()) {
         b.append(".withOptional(true)");
       }
       appendNamed(b, "description", parameter.description());

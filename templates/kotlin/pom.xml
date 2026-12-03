@@ -494,6 +494,16 @@
                                             <artifactId>javaparser-core</artifactId>
                                             <version>3.28.0</version>
                                         </annotationProcessorPath>
+                                        <annotationProcessorPath>
+                                            <!--
+                                            Reads which parameters have a default value, which kapt's
+                                            stubs drop. It reads the metadata of the Kotlin version it
+                                            is released with, so it follows kotlin.version.
+                                            -->
+                                            <groupId>org.jetbrains.kotlin</groupId>
+                                            <artifactId>kotlin-metadata-jvm</artifactId>
+                                            <version>${kotlin.version}</version>
+                                        </annotationProcessorPath>
                                     </annotationProcessorPaths>
                                     <includeCompileClasspath>true</includeCompileClasspath>
                                 </configuration>

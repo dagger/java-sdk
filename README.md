@@ -404,11 +404,21 @@ The processor reads Kotlin through kapt's stubs:
   the class body gets its value back through its setter.
 - A `suspend` function runs with an empty coroutine context, so with no `Job`
   and no dispatcher of its own, and the call waits for its result.
+- A function parameter with a default value, such as `times: Int = 2`, is an
+  optional argument, and Kotlin computes the default when the caller omits it
+  or passes an explicit null. `@Default` on the parameter wins. kapt drops the
+  default from its stubs, so the processor reads which parameters have one
+  from the class's Kotlin metadata, with `kotlin-metadata-jvm`, which the
+  template's kapt configuration adds.
 
 Kotlin features the SDK does not support:
 
-- A default parameter value, such as `times: Int = 2`: kapt drops it, so the
-  argument is required. Declare the default with `@Default("2")` too.
+- The value of a function parameter's default: the schema shows none, because
+  only Kotlin's compiled code knows it. Declare it with `@Default` to show it.
+- A default value of a constructor parameter: kapt drops it, so the argument
+  is required. Declare the default with `@Default` too.
+- A function with default values and more than 32 parameters: generation fails
+  and names the function.
 - A data class as a property of an object that the entrypoint does not
   rebuild, such as the module's main object: JSON-B reads that main object
   without its constructor, and the data class with it. A data class without a
