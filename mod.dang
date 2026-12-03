@@ -392,7 +392,8 @@ type Mod {
   """
   Compile the module with the annotation processor enabled (proc=full) so it
   emits io.dagger.gen.entrypoint.Entrypoint under
-  target/generated-sources/annotations, for vendoring under
+  target/generated-sources/annotations, or kapt's
+  target/generated-sources/kapt/compile for a Kotlin module, for vendoring under
   <module>/src/generated/java, and the Dang entrypoint's main.dang under
   target/classes/dagger/entrypoint.
   """
@@ -405,6 +406,19 @@ type Mod {
       .withEnvVariable("_DAGGER_JAVA_SDK_MODULE_NAME", name)
       .withEnvVariable("_DAGGER_JAVA_SDK_CLIENT_VERSION", clientVersion)
       .withExec(["mvn", "compile", "-Ddagger.proc=full", "-Ddagger.sdk=prebuilt", "-Ddagger.sdk.version=" + name, "--no-transfer-progress"])
+  }
+
+  """
+  The Java entrypoint the processor generated: kapt's output for a Kotlin
+  module, javac's otherwise.
+  """
+  let generatedEntrypoint(processedModule: Container!): Directory! {
+    let sources = processedModule.directory("/module/target/generated-sources")
+    if (sources.exists("kapt/compile")) {
+      sources.directory("kapt/compile")
+    } else {
+      sources.directory("annotations")
+    }
   }
 
   """
@@ -554,7 +568,7 @@ type Mod {
     let withJava = withSdkAndClients(stale, vendored, introspectionJSON, name, pom)
       .withNewDirectory(
         workspaceRef(joinPath(rootPath, "src/generated/java")),
-        processedModule.directory("/module/target/generated-sources/annotations"),
+        generatedEntrypoint(processedModule),
       )
     let staged = if (vendorSdkJar) {
       withJava.withNewDirectory(
