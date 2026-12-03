@@ -167,6 +167,29 @@ class KotlinProcessingTest {
     assertThat(entrypoint()).doesNotContain("parentFields");
   }
 
+  @Test
+  void aSuspendFunctionIsRefusedByName() {
+    String continuation = "package kotlin.coroutines; public interface Continuation<T> {}";
+    String main =
+        """
+        package demo;
+
+        @io.dagger.module.annotation.Object()
+        public final class Main {
+          @io.dagger.module.annotation.Function()
+          public final Object release(kotlin.coroutines.Continuation<? super String> $completion) {
+            return null;
+          }
+        }
+        """;
+
+    assertThatThrownBy(() -> process(Map.of("Continuation", continuation, "Main", main)))
+        .rootCause()
+        .hasMessage(
+            "The method demo.Main#release is a Kotlin suspend function, which the Java SDK does"
+                + " not support. Make it a regular function.");
+  }
+
   private String process(Map<String, String> sources) throws IOException, URISyntaxException {
     return JavacProcessing.process(out, sources);
   }

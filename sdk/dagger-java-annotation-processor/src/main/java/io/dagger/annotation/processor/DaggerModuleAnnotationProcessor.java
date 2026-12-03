@@ -275,6 +275,20 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                                     .formatted(qName, fqName));
                           }
 
+                          // kapt compiles a suspend function to one that takes a Continuation last.
+                          var params = ((ExecutableElement) elt).getParameters();
+                          if (!params.isEmpty()
+                              && params
+                                  .get(params.size() - 1)
+                                  .asType()
+                                  .toString()
+                                  .startsWith("kotlin.coroutines.Continuation<")) {
+                            throw new RuntimeException(
+                                ("The method %s#%s is a Kotlin suspend function, which the Java SDK"
+                                        + " does not support. Make it a regular function.")
+                                    .formatted(qName, fqName));
+                          }
+
                           List<ParameterInfo> parameterInfos =
                               parseParameters((ExecutableElement) elt);
 
