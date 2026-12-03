@@ -48,7 +48,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.Processor;
@@ -227,7 +229,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                               new FieldInfo(
                                   fieldName,
                                   parseSimpleDescription(elt),
-                                  new TypeInfo(tm.toString(), tk.name()),
+                                  new TypeInfo(typeName(tm), tk.name()),
                                   collection && elt.getAnnotation(Keys.class) != null,
                                   collection && elt.getAnnotation(Delta.class) != null);
                           return f;
@@ -304,7 +306,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                                   fqName,
                                   parseFunctionDescription(elt),
                                   moduleFunction.cache(),
-                                  new TypeInfo(tm.toString(), tk.name()),
+                                  new TypeInfo(typeName(tm), tk.name()),
                                   parameterInfos.toArray(new ParameterInfo[parameterInfos.size()]),
                                   isCheck,
                                   isGenerate,
@@ -393,7 +395,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                           "io.dagger.client.modules.core.File",
                           "io.dagger.client.modules.core.GitRepository",
                           "io.dagger.client.modules.core.GitRef")
-                      .contains(tm.toString())) {
+                      .contains(typeName(tm))) {
                 throw new IllegalArgumentException(
                     "Parameter "
                         + param.getSimpleName()
@@ -409,7 +411,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
 
               String defaultValue =
                   hasDefaultAnnotation
-                      ? quoteIfString(defaultAnnotation.value(), tm.toString())
+                      ? quoteIfString(defaultAnnotation.value(), typeName(tm))
                       : null;
 
               String defaultPath = hasDefaultPathAnnotation ? defaultPathAnnotation.value() : null;
@@ -417,7 +419,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
               Ignore ignoreAnnotation = param.getAnnotation(Ignore.class);
               var hasIgnoreAnnotation = ignoreAnnotation != null;
               if (hasIgnoreAnnotation
-                  && !tm.toString().equals("io.dagger.client.modules.core.Directory")) {
+                  && !typeName(tm).equals("io.dagger.client.modules.core.Directory")) {
                 throw new IllegalArgumentException(
                     "Parameter "
                         + param.getSimpleName()
@@ -430,7 +432,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
               return new ParameterInfo(
                   paramName,
                   parseParameterDescription(elt, paramName),
-                  new TypeInfo(tm.toString(), tk.name()),
+                  new TypeInfo(typeName(tm), tk.name()),
                   isOptional,
                   !isOptional && isNullable(param),
                   Optional.ofNullable(defaultValue),
@@ -448,11 +450,22 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
 
   /**
    * Matched by simple name, so that kapt's {@code org.jetbrains.annotations.Nullable} and the Java
-   * ones count.
+   * ones count, on the declaration or, such as JSpecify's, on its type.
    */
   private static boolean isNullable(VariableElement param) {
-    return param.getAnnotationMirrors().stream()
+    return Stream.concat(
+            param.getAnnotationMirrors().stream(), param.asType().getAnnotationMirrors().stream())
         .anyMatch(a -> a.getAnnotationType().asElement().getSimpleName().contentEquals("Nullable"));
+  }
+
+  private static final Pattern TYPE_ANNOTATION = Pattern.compile("@[\\w$.]+(\\([^)]*\\))?\\s+");
+
+  /**
+   * javac writes a type-use annotation into the type's name: {@code java.lang.@Nullable String},
+   * and {@code java.lang.String @Nullable []} for an array.
+   */
+  static String typeName(TypeMirror tm) {
+    return TYPE_ANNOTATION.matcher(tm.toString()).replaceAll("").replace(" [", "[");
   }
 
   static String quoteIfString(String value, String type) {
