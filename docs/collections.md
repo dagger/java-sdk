@@ -209,11 +209,10 @@ that state for the one call it serves, and needs no field in the class:
 So change a collection in place and return `this` to keep its delta. Return a
 new instance to start a new base.
 
-## Entrypoints
+## Entrypoint
 
-The annotation processor writes the markers into both entrypoints: the Dang
-entrypoint's `types`, which the engine reads without building the module, and
-`register()`, which a module on the runtime runs.
+The annotation processor writes the markers into the Dang entrypoint's `types`,
+which the engine reads without building the module.
 
 A collection without a get function fails to load. When a method is marked
 `@Get` without `@Function`, generation stops with an error that names it:
