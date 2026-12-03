@@ -44,6 +44,11 @@ final class DangEntrypointRenderer {
       b.append(Dang.indent(def, 6)).append(",\n");
     }
     b.append("    ]\n  }\n\n");
+    if (isNotBlank(moduleInfo.description())) {
+      b.append("  pub description: String! {\n    ")
+          .append(Dang.quote(moduleInfo.description()))
+          .append("\n  }\n\n");
+    }
     b.append(CALL.replace("<client-version>", Dang.quote(clientVersion)));
     b.append("}\n");
     return b.toString();

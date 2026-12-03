@@ -77,6 +77,23 @@ type EntrypointChecks {
   }
 
   """
+  The module's @Module description reaches the engine through the entrypoint.
+  """
+  pub descriptionCheck(ws: Workspace!): Void @check {
+    let packageInfo = "/" + fixturePath + "/src/main/java/io/dagger/modules/entryapp/package-info.java"
+    let described = ws.withNewFile(
+      packageInfo,
+      "@Module(description = \"A described module.\")\npackage io.dagger.modules.entryapp;\n\nimport io.dagger.module.annotation.Module;\n",
+    )
+    let shown = cli(playground(app(described)), ["-m", "app", "-c", ".help ."])
+    assert(
+      shown.exitCode == 0 and shown.stdout.contains("A described module."),
+      "the module's description did not reach the engine:\n" + shown.stdout + shown.stderr,
+    )
+    null
+  }
+
+  """
   Calls through the entrypoint carry constructor state, strings, lists,
   optional values, mixed-case enum values (dagger/dagger#14562), void, nested
   Dagger calls and core objects both ways, and continue the engine's trace.
