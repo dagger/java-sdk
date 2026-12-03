@@ -410,11 +410,11 @@ add one, such as `slf4j-simple`, to see the session's progress.
 dagger module init java --name my-module --template kotlin
 ```
 
-The `kotlin` template writes a module in Kotlin, built by Maven. kapt, the
-Kotlin compiler's annotation processing, runs the published annotation
-processor, which the `dagger-sdk` profile adds, on Java stubs of the Kotlin
-sources. `@Module` stays in `src/main/java/.../package-info.java`, because
-Kotlin has no package annotations.
+The `kotlin` template writes the `default` template's module in Kotlin, built
+by Maven. kapt, the Kotlin compiler's annotation processing, runs the published
+annotation processor, which the `dagger-sdk` profile adds, on Java stubs of the
+Kotlin sources. Kotlin has no package annotations: to describe the module, add
+`src/main/java/.../package-info.java` with `@Module(description = "...")`.
 
 The processor reads Kotlin through kapt's stubs:
 
@@ -452,10 +452,6 @@ Kotlin features the SDK does not support:
 
 The template targets the latest Kotlin release when this SDK is released: its
 `pom.xml` names the version in `kotlin.version`.
-
-The template declares the classes `Greeting` and `Mood` beside the module's
-class. A module named `greeting` or `mood` does not compile until you rename
-them.
 
 ## Libraries on Maven Central
 

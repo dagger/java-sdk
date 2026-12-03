@@ -42,5 +42,5 @@ Bump `kotlin.version` in `templates/kotlin/pom.xml` to the latest Kotlin
 release. Ship the SDK release only when the Kotlin checks pass:
 
 ```sh
-dagger check -m .dagger/modules/e2e kotlin:template-check kotlin:suspend-check
+dagger check -m .dagger/modules/e2e kotlin:template-check kotlin:fixture-check kotlin:suspend-check
 ```
