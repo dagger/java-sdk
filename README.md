@@ -375,6 +375,28 @@ The project builds with `mvn package` and no engine. Its `pom.xml` decides how
 to package the program. The SDK logs through SLF4J and adds no backend for it:
 add one, such as `slf4j-simple`, to see the session's progress.
 
+## Libraries on Maven Central
+
+A Dagger engine release publishes two libraries, built by `libraries.dist` of
+this module, at the release's version without the `v`:
+
+- `io.dagger:dagger-java-sdk`, the SDK library: `io.dagger.client`, its
+  exceptions and the module annotations.
+- `io.dagger:dagger-clients-core`, the core API of that release, which requires
+  `dagger-java-sdk` at exactly the same version.
+
+A program that calls only the core API depends on `dagger-clients-core`:
+
+```xml
+<dependency>
+    <groupId>io.dagger</groupId>
+    <artifactId>dagger-clients-core</artifactId>
+    <version>1.0.0-beta.32</version>
+</dependency>
+```
+
+A module, and a project with clients, keep the vendored SDK.
+
 ## Collections
 
 `@Collection` marks an object whose items the engine serves by key, as `keys`,
