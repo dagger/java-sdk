@@ -29,6 +29,17 @@ class KotlinApp {
     Greeting(if (mood == Mood.CHEERFUL) "Hello, $name!" else "Hi, $name.", mood)
 
   /**
+   * Repeats a word.
+   *
+   * @param word the word to repeat
+   * @param times how many times to repeat it
+   * @param separator what goes between the words
+   */
+  @Function
+  fun repeat(word: String, times: Int = 2, separator: String = " "): String =
+    List(times) { word }.joinToString(separator)
+
+  /**
    * Gathers a host's greetings.
    *
    * @param host who hosts

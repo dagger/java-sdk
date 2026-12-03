@@ -60,6 +60,7 @@ import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.SourceVersion;
+import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -379,6 +380,14 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
     if (isSuspend(elt)) {
       params = params.subList(0, params.size() - 1);
     }
+    Set<String> kotlinDefaults = kotlinDefaults(elt, params);
+    // kotlinc passes the defaults of a function's first 32 parameters in one int.
+    if (!kotlinDefaults.isEmpty() && params.size() > 32) {
+      throw new RuntimeException(
+          ("The method %s#%s has default values and more than 32 parameters, which the Java SDK"
+                  + " does not support.")
+              .formatted(elt.getEnclosingElement(), elt.getSimpleName()));
+    }
     return params.stream()
         .filter(param -> !param.asType().toString().equals("io.dagger.client.modules.core.Core"))
         .map(
@@ -449,6 +458,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                   new TypeInfo(typeName(tm), tk.name()),
                   isOptional,
                   !isOptional && isNullable(param),
+                  kotlinDefaults.contains(paramName) && !hasDefaultAnnotation,
                   Optional.ofNullable(defaultValue),
                   Optional.ofNullable(defaultPath),
                   Optional.ofNullable(ignoreValue));
@@ -460,6 +470,98 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
   private static boolean hasGetter(Set<String> getters, String field) {
     return getters.contains("get" + Character.toUpperCase(field.charAt(0)) + field.substring(1))
         || (field.startsWith("is") && getters.contains(field));
+  }
+
+  /**
+   * The parameters of a Kotlin function that declare a default value, which kapt's stubs drop: read
+   * from the class's @kotlin.Metadata, by reflection, so that a Java module needs no
+   * kotlin-metadata-jvm. Constructors are left out.
+   */
+  private Set<String> kotlinDefaults(
+      ExecutableElement elt, List<? extends VariableElement> params) {
+    var metadata =
+        elt.getEnclosingElement().getAnnotationMirrors().stream()
+            .filter(
+                a ->
+                    ((TypeElement) a.getAnnotationType().asElement())
+                        .getQualifiedName()
+                        .contentEquals("kotlin.Metadata"))
+            .findFirst();
+    if (elt.getKind() != ElementKind.METHOD || metadata.isEmpty()) {
+      return Set.of();
+    }
+    Map<String, java.lang.Object> values = new HashMap<>();
+    elementUtils
+        .getElementValuesWithDefaults(metadata.get())
+        .forEach((name, value) -> values.put(name.getSimpleName().toString(), value.getValue()));
+    if (annotationValues(values.get("d1")).isEmpty()) {
+      return Set.of();
+    }
+    List<String> names = params.stream().map(p -> p.getSimpleName().toString()).toList();
+    try {
+      java.lang.Object header =
+          Class.forName("kotlin.metadata.jvm.JvmMetadataUtil")
+              .getMethod(
+                  "Metadata",
+                  Integer.class,
+                  int[].class,
+                  String[].class,
+                  String[].class,
+                  String.class,
+                  String.class,
+                  Integer.class)
+              .invoke(
+                  null,
+                  values.get("k"),
+                  annotationValues(values.get("mv")).stream().mapToInt(v -> (Integer) v).toArray(),
+                  annotationValues(values.get("d1")).toArray(String[]::new),
+                  annotationValues(values.get("d2")).toArray(String[]::new),
+                  values.get("xs"),
+                  values.get("pn"),
+                  values.get("xi"));
+      java.lang.Object read =
+          Class.forName("kotlin.metadata.jvm.KotlinClassMetadata")
+              .getMethod("readLenient", Class.forName("kotlin.Metadata"))
+              .invoke(null, header);
+      if (!read.getClass().getName().equals("kotlin.metadata.jvm.KotlinClassMetadata$Class")) {
+        return Set.of();
+      }
+      var declaresDefault =
+          Class.forName("kotlin.metadata.Attributes")
+              .getMethod(
+                  "getDeclaresDefaultValue", Class.forName("kotlin.metadata.KmValueParameter"));
+      for (java.lang.Object function : (List<?>) call(call(read, "getKmClass"), "getFunctions")) {
+        List<String> parameterNames = new ArrayList<>();
+        Set<String> defaults = new HashSet<>();
+        for (java.lang.Object parameter : (List<?>) call(function, "getValueParameters")) {
+          parameterNames.add((String) call(parameter, "getName"));
+          if ((Boolean) declaresDefault.invoke(null, parameter)) {
+            defaults.add((String) call(parameter, "getName"));
+          }
+        }
+        if (call(function, "getName").equals(elt.getSimpleName().toString())
+            && parameterNames.equals(names)) {
+          return defaults;
+        }
+      }
+      return Set.of();
+    } catch (ReflectiveOperationException e) {
+      throw new RuntimeException(
+          ("Reading the Kotlin metadata of %s failed. It needs"
+                  + " org.jetbrains.kotlin:kotlin-metadata-jvm on the annotation processor path, or"
+                  + " its API changed.")
+              .formatted(elt.getEnclosingElement()),
+          e);
+    }
+  }
+
+  private static List<java.lang.Object> annotationValues(java.lang.Object list) {
+    return ((List<?>) list).stream().map(v -> ((AnnotationValue) v).getValue()).toList();
+  }
+
+  private static java.lang.Object call(java.lang.Object target, String getter)
+      throws ReflectiveOperationException {
+    return target.getClass().getMethod(getter).invoke(target);
   }
 
   private static boolean isSuspend(ExecutableElement elt) {
@@ -692,6 +794,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                         field.type(),
                         false,
                         true,
+                        false,
                         Optional.empty(),
                         Optional.empty(),
                         Optional.empty()))
@@ -728,15 +831,41 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
 
     boolean returnsVoid = fnInfo.returnType().typeName().equals("void");
     boolean isConstructor = objectInfo.constructor().isPresent() && fnInfo.name().equals("<init>");
+    // A suspend function or a call with default values returns a boxed result, which the primitive
+    // type of the schema can't cast.
+    boolean primitive = getTypeKind(fnInfo.returnType().kindName()).isPrimitive();
+    CodeBlock boxedResult =
+        returnsVoid ? null : primitive ? CodeBlock.of("$T", java.lang.Object.class) : fnReturnType;
+    boolean defaults = Arrays.stream(fnInfo.parameters()).anyMatch(ParameterInfo::defaulted);
+    if (defaults) {
+      code.addStatement("int res_defaults = 0");
+      ParameterInfo[] parameters = fnInfo.parameters();
+      for (int i = 0; i < parameters.length; i++) {
+        if (parameters[i].defaulted()) {
+          code.beginControlFlow(
+                  "if (inputArgs.get($S) == null || $T.isNull(inputArgs.get($S)))",
+                  parameters[i].name(),
+                  ModuleDispatcher.class,
+                  parameters[i].name())
+              .addStatement("res_defaults |= 1 << $L", i)
+              .endControlFlow();
+        }
+      }
+    }
     if (fnInfo.suspend()) {
-      // The future holds a boxed result, which the primitive type of the schema can't cast.
-      boolean primitive = getTypeKind(fnInfo.returnType().kindName()).isPrimitive();
-      callSuspend(
-          code,
-          fnInfo,
-          returnsVoid
-              ? null
-              : primitive ? CodeBlock.of("$T", java.lang.Object.class) : fnReturnType);
+      callSuspend(code, fnInfo, defaults, boxedResult);
+    } else if (defaults) {
+      CodeBlock call =
+          CodeBlock.of(
+              "$T.callWithDefaults(obj, $S, res_defaults, new Object[] {$L})",
+              ModuleDispatcher.class,
+              fnInfo.qName(),
+              argumentList(fnInfo.parameters()));
+      if (returnsVoid) {
+        code.addStatement("$L", call);
+      } else {
+        code.add(boxedResult).add(" res = (").add(boxedResult).add(") $L;\n", call);
+      }
     } else if (isConstructor) {
       code.add("$T res = new $T(", objName, objName);
     } else if (returnsVoid) {
@@ -744,7 +873,7 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
     } else {
       code.add(fnReturnType).add(" res = obj.$L(", fnInfo.qName());
     }
-    if (!fnInfo.suspend()) {
+    if (!fnInfo.suspend() && !defaults) {
       code.add(argumentList(fnInfo.parameters())).add(");\n");
     }
     if (returnsVoid && !isConstructor) {
@@ -770,7 +899,8 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
    * Call a suspend function with a Continuation that completes a future, and wait for it: kotlinc
    * returns the result, or COROUTINE_SUSPENDED and resumes the Continuation later.
    */
-  private static void callSuspend(CodeBlock.Builder code, FunctionInfo fnInfo, CodeBlock result) {
+  private static void callSuspend(
+      CodeBlock.Builder code, FunctionInfo fnInfo, boolean defaults, CodeBlock result) {
     ClassName continuation = ClassName.get("kotlin.coroutines", "Continuation");
     TypeSpec resume =
         TypeSpec.anonymousClassBuilder("")
@@ -803,10 +933,17 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
             CompletableFuture.class,
             java.lang.Object.class,
             CompletableFuture.class)
-        .add("$T res_value = obj.$L(", java.lang.Object.class, fnInfo.qName())
+        .add(
+            defaults
+                ? CodeBlock.of(
+                    "$T res_value = $T.callWithDefaults(obj, $S, res_defaults, new Object[] {",
+                    java.lang.Object.class,
+                    ModuleDispatcher.class,
+                    fnInfo.qName())
+                : CodeBlock.of("$T res_value = obj.$L(", java.lang.Object.class, fnInfo.qName()))
         .add(argumentList(fnInfo.parameters()))
         .add(fnInfo.parameters().length == 0 ? "" : ", ")
-        .add("$L);\n", resume)
+        .add("$L$L);\n", resume, defaults ? "}" : "")
         .beginControlFlow(
             "if (res_value != $T.getCOROUTINE_SUSPENDED())",
             ClassName.get("kotlin.coroutines.intrinsics", "IntrinsicsKt"))
@@ -856,7 +993,17 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
                   : typeName);
       code.add(paramType)
           .add(" $L = $L;\n", parameterInfo.name(), defaultValue)
-          .beginControlFlow("if ($L.get($S) != null)", source, parameterInfo.name());
+          .beginControlFlow(
+              "if ($L.get($S) != null$L)",
+              source,
+              parameterInfo.name(),
+              parameterInfo.defaulted()
+                  ? CodeBlock.of(
+                      " && !$T.isNull($L.get($S))",
+                      ModuleDispatcher.class,
+                      source,
+                      parameterInfo.name())
+                  : "");
       if (rebuild != null && type.isList()) {
         code.beginControlFlow(
                 "if (!$T.isNull($L.get($S)))", ModuleDispatcher.class, source, parameterInfo.name())
@@ -889,7 +1036,10 @@ public class DaggerModuleAnnotationProcessor extends AbstractProcessor {
       }
       code.endControlFlow();
 
-      if (!parameterInfo.optional() && !parameterInfo.nullable() && !tk.isPrimitive()) {
+      if (!parameterInfo.optional()
+          && !parameterInfo.nullable()
+          && !parameterInfo.defaulted()
+          && !tk.isPrimitive()) {
         code.addStatement(
             "$T.requireNonNull($L, \"$L must not be null\")",
             Objects.class,

@@ -39,7 +39,9 @@ v1.0.0-beta.18, `dagger call` exits 0 when the check fails.
 ## Release
 
 Bump `kotlin.version` in `templates/kotlin/pom.xml` to the latest Kotlin
-release. Ship the SDK release only when the Kotlin checks pass:
+release, and the `kotlin-metadata-jvm` version in
+`sdk/dagger-java-annotation-processor/pom.xml` to the same release. Ship the SDK
+release only when the Kotlin checks pass:
 
 ```sh
 dagger check -m .dagger/modules/e2e kotlin:template-check kotlin:fixture-check kotlin:suspend-check

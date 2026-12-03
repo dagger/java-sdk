@@ -52,6 +52,19 @@
                     <artifactId>assertj-core</artifactId>
                     <scope>test</scope>
                 </dependency>
+                <!--
+                Reads the metadata of the Kotlin stubs the tests process. A Kotlin
+                module gets it on kapt's processor path from the kotlin template.
+                The version is a literal: prebuilt/ commits the parent pom, which a
+                property there would change. Bump it with the template's
+                kotlin.version.
+                -->
+                <dependency>
+                    <groupId>org.jetbrains.kotlin</groupId>
+                    <artifactId>kotlin-metadata-jvm</artifactId>
+                    <version>2.5.0</version>
+                    <scope>test</scope>
+                </dependency>
             </dependencies>
         </profile>
     </profiles>
