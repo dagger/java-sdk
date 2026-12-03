@@ -1,6 +1,7 @@
 package io.dagger.annotation.processor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -11,6 +12,42 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** The processor over the Java stubs kapt writes for Kotlin sources, and over Java alike. */
 class KotlinProcessingTest {
+
+  private static final String METADATA = "package kotlin; public @interface Metadata {}";
+
+  /** kapt's stub of a data class with a secondary constructor, trimmed to what the test reads. */
+  private static final String GREETING =
+      """
+      package demo;
+
+      @kotlin.Metadata()
+      @io.dagger.module.annotation.Object()
+      public final class Greeting {
+        /** The greeting. */
+        private final String text = null;
+        private final int length = 0;
+        private final boolean isLoud = false;
+        private final String secret = null;
+        private final transient String cache = null;
+
+        public Greeting(String text) {}
+
+        public Greeting(String text, int length, boolean isLoud) {}
+
+        public final String getText() { return null; }
+
+        public final int getLength() { return 0; }
+
+        public final boolean isLoud() { return false; }
+
+        public final String getCache() { return null; }
+
+        public final String component1() { return null; }
+
+        @io.dagger.module.annotation.Function()
+        public final String shout() { return null; }
+      }
+      """;
 
   @TempDir Path out;
 
@@ -63,6 +100,71 @@ class KotlinProcessingTest {
         .contains("String res = obj.nick(nickname, name);")
         .contains("requireNonNull(name")
         .doesNotContain("requireNonNull(nickname");
+  }
+
+  @Test
+  void aKotlinPropertyWithAPublicGetterIsAField() throws Exception {
+    assertThat(process(Map.of("Metadata", METADATA, "Greeting", GREETING)))
+        .contains(
+            ".withField(\"text\", typeDef.withKind(TypeDefKind.STRING_KIND), description: \"The"
+                + " greeting.\")")
+        .contains(".withField(\"length\", typeDef.withKind(TypeDefKind.INTEGER_KIND))")
+        .contains(".withField(\"isLoud\", typeDef.withKind(TypeDefKind.BOOLEAN_KIND))")
+        .doesNotContain("\"secret\"")
+        .doesNotContain("\"cache\"")
+        .doesNotContain("component1");
+  }
+
+  /** JSON-B leaves the final fields of val properties unset, so the constructor sets them. */
+  @Test
+  void aKotlinObjectIsRebuiltThroughItsLargestConstructorOfProperties() throws Exception {
+    process(Map.of("Metadata", METADATA, "Greeting", GREETING));
+
+    assertThat(entrypoint())
+        .contains("parentFields = ModuleDispatcher.fields(parentJson, ")
+        .contains("text = JsonConverter.fromJSON(parentFields.get(\"text\"), String.class);")
+        .contains("obj = new Greeting(text, length, isLoud);")
+        .contains("String res = obj.shout();");
+  }
+
+  @Test
+  void aKotlinObjectWithoutAConstructorOfPropertiesIsRefused() {
+    String badge =
+        """
+        package demo;
+
+        @kotlin.Metadata()
+        @io.dagger.module.annotation.Object()
+        public final class Badge {
+          public Badge(String label) {}
+        }
+        """;
+
+    assertThatThrownBy(() -> process(Map.of("Metadata", METADATA, "Badge", badge)))
+        .rootCause()
+        .hasMessage(
+            "The class demo.Badge must have a public no-argument constructor, or a public"
+                + " constructor whose parameters are all public val or var properties");
+  }
+
+  @Test
+  void aJavaFieldBehindAGetterIsNoField() throws Exception {
+    String main =
+        """
+        package demo;
+
+        @io.dagger.module.annotation.Object
+        public class Main {
+          private String name;
+
+          public String getName() {
+            return name;
+          }
+        }
+        """;
+
+    assertThat(process(Map.of("Main", main))).doesNotContain("withField");
+    assertThat(entrypoint()).doesNotContain("parentFields");
   }
 
   private String process(Map<String, String> sources) throws IOException, URISyntaxException {
