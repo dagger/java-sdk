@@ -191,10 +191,12 @@ names the files. Before it runs the jar, `build.dang` checks two things:
   removed or changed without `dagger generate` fails the call.
 
 A change to a function's body alone generates the same entrypoint, so the call
-runs the new code. `dagger generate` writes the stale files again. With
-`vendorSdkJar`, the build compiles against the vendored jar, which has no
-annotation processor, so only the first check applies. `dagger functions` reads
-the committed `main.dang` and checks nothing.
+runs the new code. `dagger generate` writes the stale files again. `dagger
+functions` reads the committed `main.dang` and checks nothing.
+
+The `vendorSdkJar` setting is removed: a module builds against the published
+libraries, and generation removes a jar it committed under `sdk/repo` with the
+rest of the earlier `sdk/`.
 
 ## The core API
 
