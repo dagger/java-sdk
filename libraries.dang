@@ -1,8 +1,10 @@
 """
 The Java libraries a Dagger release publishes to Maven Central:
-io.dagger:dagger-java-sdk, the SDK library, and io.dagger:dagger-clients-core,
-the core client generated from the release's API, which requires the library
-at exactly its own version.
+io.dagger:dagger-java-sdk, the SDK library, io.dagger:dagger-clients-core,
+the core client generated from the release's API, and
+io.dagger:dagger-java-annotation-processor, the processor that generates a
+module's entrypoints. Core requires the library, and the processor requires
+core, at exactly their own version.
 """
 type Libraries {
   """
@@ -29,18 +31,33 @@ type Libraries {
       "\n            <version>[" + version + "]</version>" +
       "\n        </dependency>" +
       "\n    </dependencies>"
+    let processorDependencies = "\n    <dependencies>" +
+      sdkDependency("io.dagger", "dagger-clients-core", "[" + version + "]", "") +
+      sdkDependency("com.palantir.javapoet", "javapoet", "0.14.0", "") +
+      sdkDependency("com.github.javaparser", "javaparser-core", "3.28.0", "") +
+      sdkDependency("com.google.auto.service", "auto-service-annotations", "1.1.1", "provided") +
+      "\n    </dependencies>"
     let projects = directory
       .withNewFile(
         "pom.xml",
         "<project><modelVersion>4.0.0</modelVersion><groupId>io.dagger</groupId><artifactId>libraries</artifactId>" +
           "<version>" + version + "</version><packaging>pom</packaging>" +
-          "<modules><module>dagger-java-sdk</module><module>dagger-clients-core</module></modules></project>\n",
+          "<modules><module>dagger-java-sdk</module><module>dagger-clients-core</module><module>dagger-java-annotation-processor</module></modules></project>\n",
       )
       .withNewFile("dagger-java-sdk/pom.xml", pom("dagger-java-sdk", "Dagger Java SDK", "Call the Dagger API from Java: the session, the query builder and the module annotations.", version, sdkDependencies))
       .withDirectory("dagger-java-sdk/src/main/java", sdkSourceDir.directory("dagger-java-sdk/src/main/java"))
       .withFile("dagger-java-sdk/src/main/java/" + versionPath, generated.file(versionPath))
       .withNewFile("dagger-clients-core/pom.xml", pom("dagger-clients-core", "Dagger core client for Java", "The Dagger core API, generated for the engine release of the same version.", version, coreDependency))
       .withDirectory("dagger-clients-core/src/main/java", generated.withoutFile(versionPath))
+      .withNewFile("dagger-java-annotation-processor/pom.xml", pom("dagger-java-annotation-processor", "Dagger Java annotation processor", "Generate a Dagger module's entrypoints from its annotated code.", version, processorDependencies))
+      .withDirectory("dagger-java-annotation-processor/src/main/java", sdkSourceDir.directory("dagger-java-annotation-processor/src/main/java"))
+      .withNewFile(
+        "dagger-java-annotation-processor/src/main/resources/META-INF/services/javax.annotation.processing.Processor",
+        "io.dagger.annotation.processor.DaggerModuleAnnotationProcessor\n",
+      )
+    # The processor's service file reaches target/classes before javac runs,
+    # so javac would load the processor before compiling it: the build passes
+    # proc=none.
     mvn
       .withoutEntrypoint
       .withMountedCache("/root/.m2", mavenRepo, sharing: CacheSharingMode.LOCKED)
@@ -50,20 +67,32 @@ type Libraries {
         "mvn", "package",
         "org.apache.maven.plugins:maven-source-plugin:3.3.1:jar-no-fork",
         "org.apache.maven.plugins:maven-javadoc-plugin:3.11.2:jar",
-        "-Ddoclint=none", "--no-transfer-progress",
+        "-Dmaven.compiler.proc=none", "-Ddoclint=none", "--no-transfer-progress",
       ])
-      .withExec(["sh", "-ec", "for a in dagger-java-sdk dagger-clients-core; do d=/dist/io/dagger/$a/$1; mkdir -p $d; cp $a/pom.xml $d/$a-$1.pom; cp $a/target/$a-$1.jar $a/target/$a-$1-sources.jar $a/target/$a-$1-javadoc.jar $d/; done", "-", version])
+      .withExec(["sh", "-ec", "for a in dagger-java-sdk dagger-clients-core dagger-java-annotation-processor; do d=/dist/io/dagger/$a/$1; mkdir -p $d; cp $a/pom.xml $d/$a-$1.pom; cp $a/target/$a-$1.jar $a/target/$a-$1-sources.jar $a/target/$a-$1-javadoc.jar $d/; done", "-", version])
       .directory("/dist")
   }
 
   """
   Compile a class against each library alone, resolved from dist in a Maven
-  repository that holds nothing else of Dagger.
+  repository that holds nothing else of Dagger. The processor's consumer is a
+  module class that names the entrypoint the processor generates.
   """
   pub check(dist: Directory!): Void {
     let version = (dist.directory("io/dagger/dagger-clients-core").entries[0] ?? "").trimSuffix("/")
     consumer(dist, version, "dagger-clients-core", "import static io.dagger.client.modules.core.Core.core;\nclass Check { Object container() { return core().container(); } }\n")
     consumer(dist, version, "dagger-java-sdk", "class Check { io.dagger.client.Session session; }\n")
+    consumer(
+      dist,
+      version,
+      "dagger-java-annotation-processor",
+      "package io.dagger.modules.check;\n" +
+        "@io.dagger.module.annotation.Object\n" +
+        "public class Check {\n" +
+        "  @io.dagger.module.annotation.Function public String name() { return \"check\"; }\n" +
+        "  Class<?> entrypoint = io.dagger.gen.entrypoint.Entrypoint.class;\n" +
+        "}\n",
+    )
     null
   }
 
@@ -81,7 +110,8 @@ type Libraries {
       )
       .withNewFile("/check/src/main/java/Check.java", source)
       .withWorkdir("/check")
-      .withExec(["mvn", "compile", "-Dmaven.repo.local=/m2", "--no-transfer-progress"])
+      .withEnvVariable("_DAGGER_JAVA_SDK_MODULE_NAME", "check")
+      .withExec(["mvn", "compile", "-Dmaven.compiler.proc=full", "-Dmaven.repo.local=/m2", "--no-transfer-progress"])
       .sync
     null
   }
