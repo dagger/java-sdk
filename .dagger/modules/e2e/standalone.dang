@@ -171,8 +171,10 @@ type StandaloneChecks {
   """
   The libraries a release and a snapshot publish: each artifact's four files
   and nothing else, poms with what Maven Central requires, core requiring the
-  library at exactly its version, Version in the library without -SNAPSHOT,
-  and no class in both jars. Each library then compiles a class on its own.
+  library and the processor requiring core, each at exactly its version,
+  Version in the library without -SNAPSHOT, no class in both the library and
+  core jars, and the processor jar holding only processor classes and its
+  service file. Each library then compiles a class on its own.
   """
   pub librariesDistCheck: Void @check {
     librariesDist("1.0.0-beta.1")
@@ -185,7 +187,7 @@ type StandaloneChecks {
       .asModuleSource
       .clientSchemaIntrospectionJSON
     let dist = javaSdk.libraries.dist(release, schema)
-    let artifacts = ["dagger-clients-core", "dagger-java-sdk"]
+    let artifacts = ["dagger-clients-core", "dagger-java-annotation-processor", "dagger-java-sdk"]
     let want = artifacts.reduce([] :: [String!]!) { files, a =>
       let base = "io/dagger/" + a + "/" + release + "/" + a + "-" + release
       files + [base + "-javadoc.jar", base + "-sources.jar", base + ".jar", base + ".pom"]
@@ -200,10 +202,15 @@ type StandaloneChecks {
     }
     let corePom = dist.file("io/dagger/dagger-clients-core/" + release + "/dagger-clients-core-" + release + ".pom").contents
     assert(corePom.contains("<version>[" + release + "]</version>"), "dagger-clients-core does not require dagger-java-sdk " + release + " exactly:\n" + corePom)
+    let processorPom = dist.file("io/dagger/dagger-java-annotation-processor/" + release + "/dagger-java-annotation-processor-" + release + ".pom").contents
+    assert(processorPom.contains("<version>[" + release + "]</version>"), "dagger-java-annotation-processor does not require dagger-clients-core " + release + " exactly:\n" + processorPom)
     let script = "set -e\n" +
       "jar tf dagger-java-sdk/$1/dagger-java-sdk-$1.jar | grep '[.]class$' | sort > /tmp/library\n" +
       "jar tf dagger-clients-core/$1/dagger-clients-core-$1.jar | grep '[.]class$' | sort > /tmp/core\n" +
+      "jar tf dagger-java-annotation-processor/$1/dagger-java-annotation-processor-$1.jar > /tmp/processor\n" +
       "comm -12 /tmp/library /tmp/core | sed 's/^/in both jars: /'\n" +
+      "grep '[.]class$' /tmp/processor | grep -v '^io/dagger/annotation/processor/' | sed 's/^/outside the processor in the processor jar: /' || true\n" +
+      "grep -qx META-INF/services/javax.annotation.processing.Processor /tmp/processor || echo 'the processor jar has no service file'\n" +
       "grep -v '^io/dagger/client/modules/core/' /tmp/core | sed 's/^/outside core in the core jar: /' || true\n" +
       "grep '^io/dagger/client/modules/' /tmp/library | sed 's/^/core in the library jar: /' || true\n" +
       "unzip -p dagger-java-sdk/$1/dagger-java-sdk-$1.jar io/dagger/client/Version.class | grep -aq \"v$2\" || echo 'Version is not v'$2\n" +

@@ -370,13 +370,17 @@ add one, such as `slf4j-simple`, to see the session's progress.
 
 ## Libraries on Maven Central
 
-A Dagger engine release publishes two libraries, built by `libraries.dist` of
+A Dagger engine release publishes three libraries, built by `libraries.dist` of
 this module, at the release's version without the `v`:
 
 - `io.dagger:dagger-java-sdk`, the SDK library: `io.dagger.client`, its
   exceptions and the module annotations.
 - `io.dagger:dagger-clients-core`, the core API of that release, which requires
   `dagger-java-sdk` at exactly the same version.
+- `io.dagger:dagger-java-annotation-processor`, the annotation processor that
+  generates a module's entrypoints, which requires `dagger-clients-core` at
+  exactly the same version. Only a Dagger module's build needs it, and nothing
+  consumes it yet.
 
 A program that calls only the core API depends on `dagger-clients-core`:
 
