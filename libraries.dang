@@ -75,12 +75,24 @@ type Libraries {
 
   """
   Compile a class against each library alone, resolved from dist in a Maven
-  repository that holds nothing else of Dagger.
+  repository that holds nothing else of Dagger. The processor's consumer is a
+  module class that names the entrypoint the processor generates.
   """
   pub check(dist: Directory!): Void {
     let version = (dist.directory("io/dagger/dagger-clients-core").entries[0] ?? "").trimSuffix("/")
     consumer(dist, version, "dagger-clients-core", "import static io.dagger.client.modules.core.Core.core;\nclass Check { Object container() { return core().container(); } }\n")
     consumer(dist, version, "dagger-java-sdk", "class Check { io.dagger.client.Session session; }\n")
+    consumer(
+      dist,
+      version,
+      "dagger-java-annotation-processor",
+      "package io.dagger.modules.check;\n" +
+        "@io.dagger.module.annotation.Object\n" +
+        "public class Check {\n" +
+        "  @io.dagger.module.annotation.Function public String name() { return \"check\"; }\n" +
+        "  Class<?> entrypoint = io.dagger.gen.entrypoint.Entrypoint.class;\n" +
+        "}\n",
+    )
     null
   }
 
@@ -98,7 +110,8 @@ type Libraries {
       )
       .withNewFile("/check/src/main/java/Check.java", source)
       .withWorkdir("/check")
-      .withExec(["mvn", "compile", "-Dmaven.repo.local=/m2", "--no-transfer-progress"])
+      .withEnvVariable("_DAGGER_JAVA_SDK_MODULE_NAME", "check")
+      .withExec(["mvn", "compile", "-Dmaven.compiler.proc=full", "-Dmaven.repo.local=/m2", "--no-transfer-progress"])
       .sync
     null
   }
