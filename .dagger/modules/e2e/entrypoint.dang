@@ -144,11 +144,11 @@ type EntrypointChecks {
   """
   pub staleCheck(ws: Workspace!): Void @check {
     let generated = app(ws)
-    let core = "clients/core/src/main/java/io/dagger/client/modules/core/Container.java"
+    let processor = "sdk/src/processor/java/io/dagger/annotation/processor/DaggerModuleAnnotationProcessor.java"
     let entrypoint = "src/generated/java/io/dagger/gen/entrypoint/Entrypoint.java"
     let source = "src/main/java/io/dagger/modules/entryapp/EntryApp.java"
     let greet = ["-m", "app", "call", "greet", "--name", "World"]
-    [core, entrypoint].each { path =>
+    [processor, entrypoint].each { path =>
       let called = cli(playground(generated.withNewFile(path, generated.file(path).contents + "// edited by hand\n")), greet)
       let said = called.stdout + called.stderr
       assert(

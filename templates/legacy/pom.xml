@@ -20,18 +20,14 @@
         to regenerate it from the current module code.
         -->
         <dagger.proc>none</dagger.proc>
-        <!--
-        Version of the vendored Dagger Java SDK. Only used by the
-        dagger-prebuilt-sdk profile to resolve the prebuilt SDK jars.
-        -->
-        <dagger.sdk.version>0.21.4</dagger.sdk.version>
     </properties>
 
     <!--
-    The Dagger Java SDK is vendored as source under sdk/ by `dagger develop`,
-    and the engine's core API is generated under clients/core. Both directories
-    are generated (see .gitattributes / .gitignore) and rebuilt by Dagger; do
-    not edit them by hand. You can add your own dependencies below.
+    The Dagger Java SDK library and the engine's core API come from the
+    published libraries, which `dagger generate` adds in the dagger-sdk profile.
+    It vendors the annotation processor as source under sdk/ and each client
+    under clients/; do not edit them by hand. You can add your own dependencies
+    below.
     -->
     <dependencyManagement>
         <dependencies>
@@ -164,11 +160,9 @@
         <plugins>
             <plugin>
                 <!--
-                Register the vendored Dagger Java SDK sources, the core client and
-                the generated entrypoint as compilation roots:
-                  - sdk/src/main/java           the hand-written SDK library
+                Register the vendored annotation processor and the generated
+                entrypoint as compilation roots:
                   - sdk/src/processor/java      the annotation processor (generates the entrypoint)
-                  - clients/core/src/main/java  the engine's core API, io.dagger.client.modules.core
                   - src/generated/java          io.dagger.gen.entrypoint.Entrypoint, generated
                                                 from the module code (see maven-compiler-plugin)
                 -->
@@ -183,9 +177,7 @@
                         </goals>
                         <configuration>
                             <sources>
-                                <source>sdk/src/main/java</source>
                                 <source>sdk/src/processor/java</source>
-                                <source>clients/core/src/main/java</source>
                             </sources>
                         </configuration>
                     </execution>
@@ -205,9 +197,9 @@
             <plugin>
                 <!--
                 The module is built in two compilation passes from a single `mvn package`:
-                  1. default-compile compiles the vendored SDK and annotation processor
-                     plus the core client (everything but the user module and the
-                     generated entrypoint), without annotation processing.
+                  1. default-compile compiles the vendored annotation processor and the
+                     clients (everything but the user module and the generated
+                     entrypoint), without annotation processing.
                   2. compile-module compiles the user module (io.dagger.modules.*) and the
                      entrypoint (io.dagger.gen.*) together.
 
@@ -219,8 +211,7 @@
                   - dagger.proc=full (passed by `dagger develop` / the engine): the
                     processor runs in pass 2 and (re)generates the entrypoint. `dagger
                     develop` vendors the result under src/generated/java.
-                This keeps the entrypoint as real, vendored source and avoids depending
-                on pre-built/published Dagger SDK artifacts.
+                This keeps the entrypoint as real, vendored source.
                 -->
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
@@ -284,52 +275,6 @@
     </build>
 
     <profiles>
-        <!--
-        Fast path used by `dagger generate` (mod.dang passes -Ddagger.sdk=prebuilt):
-        compile the module against the prebuilt Dagger Java SDK jars installed in
-        the local Maven repository instead of the vendored SDK sources, so only the
-        module's own code is compiled. This profile is internal to code generation.
-        A plain `mvn package` (no property) still compiles the vendored sources and
-        needs no prebuilt artifacts.
-        -->
-        <profile>
-            <id>dagger-prebuilt-sdk</id>
-            <activation>
-                <property>
-                    <name>dagger.sdk</name>
-                    <value>prebuilt</value>
-                </property>
-            </activation>
-            <dependencies>
-                <dependency>
-                    <groupId>io.dagger</groupId>
-                    <artifactId>dagger-java-sdk</artifactId>
-                    <version>${dagger.sdk.version}</version>
-                </dependency>
-                <dependency>
-                    <groupId>io.dagger</groupId>
-                    <artifactId>dagger-java-annotation-processor</artifactId>
-                    <version>${dagger.sdk.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-            </dependencies>
-            <build>
-                <plugins>
-                    <plugin>
-                        <!-- Do not add the vendored SDK sources as compile roots. -->
-                        <groupId>org.codehaus.mojo</groupId>
-                        <artifactId>build-helper-maven-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>add-dagger-sdk-sources</id>
-                                <phase>none</phase>
-                            </execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-
         <!--
         Opt-in runtime fast path. When `dagger generate` has committed the compiled
         Dagger Java SDK jar under sdk/repo (enabled by the SDK's vendorSdkJar
