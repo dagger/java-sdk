@@ -61,9 +61,10 @@ type JavaModuleBuild {
       )
       packaged
     }
-    # The shade plugin leaves the unshaded artifact beside the shaded one.
+    # The build may package other jars beside the module's, such as a processor
+    # jar for kapt, so the module's is picked by its artifactId and version.
     built
-      .withExec(["sh", "-c", "set -e; jar=$(ls -1 target/*.jar 2>/dev/null | grep -v '/original-' | head -n1); test -n \"$jar\" || { echo \"no packaged jar found in $(pwd)/target\" >&2; exit 1; }; cp \"$jar\" /tmp/module.jar"])
+      .withExec(["sh", "-c", jarScript])
       .file("/tmp/module.jar")
   }
 
@@ -72,6 +73,21 @@ type JavaModuleBuild {
   as the compiler's, and little else.
   """
   let mavenFlags: [String!]! = ["-DskipTests", "--quiet", "--threads", "1C", "--no-transfer-progress"]
+
+  """
+  Copy the module's jar, named after the artifactId and version that the jar
+  plugin records, to /tmp/module.jar.
+  """
+  let jarScript: String! {
+    [
+      "set -e",
+      "props=target/maven-archiver/pom.properties",
+      "test -f $props || { echo \"no $props in $(pwd): the module's jar was not packaged\" >&2; exit 1; }",
+      "jar=target/$(sed -n 's/^artifactId=//p' $props)-$(sed -n 's/^version=//p' $props).jar",
+      "test -f \"$jar\" || { echo \"no module jar $jar in $(pwd)\" >&2; exit 1; }",
+      "cp \"$jar\" /tmp/module.jar",
+    ].join("\n")
+  }
 
   """
   Print each file of src/generated/sha256sums whose contents changed or that is
@@ -86,11 +102,13 @@ type JavaModuleBuild {
 
   """
   Print each committed entrypoint file that differs from the one the processor
-  generated again.
+  generated again, under kapt's output directory for a Kotlin module.
   """
   let staleScript: String! {
     [
-      "diff -r /tmp/committed/java target/generated-sources/annotations >/dev/null || echo src/generated/java",
+      "generated=target/generated-sources/annotations",
+      "test -d target/generated-sources/kapt/compile && generated=target/generated-sources/kapt/compile",
+      "diff -r /tmp/committed/java $generated >/dev/null || echo src/generated/java",
       "cmp -s src/generated/dang/entrypoint/main.dang target/classes/dagger/entrypoint/main.dang || echo src/generated/dang/entrypoint/main.dang",
     ].join("\n")
   }

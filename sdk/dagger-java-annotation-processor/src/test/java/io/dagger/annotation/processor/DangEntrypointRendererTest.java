@@ -194,6 +194,7 @@ class DangEntrypointRendererTest {
             new FieldInfo[0],
             new FunctionInfo[0],
             Optional.empty(),
+            Optional.empty(),
             false);
 
     String dang =
@@ -256,6 +257,7 @@ class DangEntrypointRendererTest {
             false,
             false,
             false,
+            false,
             false);
     ObjectInfo object =
         new ObjectInfo(
@@ -264,6 +266,7 @@ class DangEntrypointRendererTest {
             "",
             new FieldInfo[0],
             new FunctionInfo[] {fn},
+            Optional.empty(),
             Optional.empty(),
             false);
     return DangEntrypointRenderer.render(
@@ -278,6 +281,7 @@ class DangEntrypointRendererTest {
         new FieldInfo[0],
         new FunctionInfo[0],
         constructor,
+        Optional.empty(),
         false);
   }
 
@@ -287,7 +291,7 @@ class DangEntrypointRendererTest {
 
   private static ParameterInfo parameter(String name, TypeInfo type) {
     return new ParameterInfo(
-        name, "", type, false, Optional.empty(), Optional.empty(), Optional.empty());
+        name, "", type, false, false, false, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   private static ModuleInfo module() {
@@ -304,6 +308,8 @@ class DangEntrypointRendererTest {
                   "who to greet",
                   string(),
                   false,
+                  false,
+                  false,
                   Optional.empty(),
                   Optional.empty(),
                   Optional.empty()),
@@ -312,6 +318,8 @@ class DangEntrypointRendererTest {
                   "",
                   new TypeInfo("boolean", TypeKind.BOOLEAN.name()),
                   true,
+                  false,
+                  false,
                   Optional.empty(),
                   Optional.empty(),
                   Optional.empty()),
@@ -321,10 +329,13 @@ class DangEntrypointRendererTest {
                   "",
                   new TypeInfo("io.dagger.client.modules.core.Directory", TypeKind.DECLARED.name()),
                   false,
+                  false,
+                  false,
                   Optional.empty(),
                   Optional.of("."),
                   Optional.of(new String[] {"target", "*.log"})),
             },
+            false,
             false,
             false,
             false,
@@ -339,6 +350,7 @@ class DangEntrypointRendererTest {
             new TypeInfo("void", TypeKind.VOID.name()),
             new ParameterInfo[0],
             true,
+            false,
             false,
             false,
             false);
@@ -356,10 +368,13 @@ class DangEntrypointRendererTest {
                   "",
                   string(),
                   false,
+                  false,
+                  false,
                   Optional.of("\"Hi\""),
                   Optional.empty(),
                   Optional.empty()),
             },
+            false,
             false,
             false,
             false,
@@ -376,10 +391,12 @@ class DangEntrypointRendererTest {
                   "the source tree",
                   new TypeInfo("io.dagger.client.modules.core.Directory", TypeKind.DECLARED.name()),
                   false,
+                  false,
                   false)
             },
             new FunctionInfo[] {greet, lint},
             Optional.of(constructor),
+            Optional.empty(),
             false);
 
     EnumInfo severity =

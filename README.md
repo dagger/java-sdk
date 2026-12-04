@@ -77,7 +77,8 @@ dagger module init java --name my-module --template empty
 ```
 
 `--template` picks a starter under `templates/`: `default` (a small working
-module), `empty` (a bare object class), or `legacy`.
+module), `empty` (a bare object class), `kotlin` (a module in
+[Kotlin](#kotlin)), or `legacy`.
 
 Because everything is committed and the pom defaults `dagger.proc=none`, a
 plain `mvn package` runs no annotation processor: it compiles the committed
@@ -367,6 +368,70 @@ Dagger starts uses the session in its environment instead.
 The project builds with `mvn package` and no engine. Its `pom.xml` decides how
 to package the program. The SDK logs through SLF4J and adds no backend for it:
 add one, such as `slf4j-simple`, to see the session's progress.
+
+## Kotlin
+
+```sh
+dagger module init java --name my-module --template kotlin
+```
+
+The `kotlin` template writes the `default` template's module in Kotlin, built
+by Maven. kapt, the Kotlin compiler's annotation processing, runs this SDK's
+processor on Java stubs of the Kotlin sources. The pom jars the vendored
+processor and installs it into the local Maven repository, because kapt loads
+a processor only from a jar. Kotlin has no package annotations: to describe the
+module, add `src/main/java/.../package-info.java` with
+`@Module(description = "...")`.
+
+The processor reads Kotlin through kapt's stubs:
+
+- KDoc on a class, function, parameter, property or enum class is its
+  description. kapt drops the KDoc of an enum entry.
+- A nullable parameter, such as `nickname: String?`, is an optional argument,
+  and the function gets `null` when the caller omits it. In Java, a parameter
+  with an annotation named `Nullable`, on its declaration or on its type such as
+  JSpecify's, is optional too.
+- A property with a public getter and a backing field is a schema field of its
+  object, and takes the backing field's value. A property is public by default,
+  so make a helper property `private` or `@Transient` to keep it out of the
+  schema. A computed `val`, with a getter and no backing field, is not a schema
+  field.
+- To call a function on an object, the entrypoint rebuilds the object with the
+  public constructor that has the most parameters, all named after properties,
+  such as a data class's primary constructor. It rebuilds such an object the
+  same way when a function takes it as an argument, alone or in a list, and
+  when it is a property of another rebuilt object. A public `var` declared in
+  the class body gets its value back through its setter.
+- A `suspend` function runs with an empty coroutine context, so with no `Job`
+  and no dispatcher of its own, and the call waits for its result.
+- A function parameter with a default value, such as `times: Int = 2`, is an
+  optional argument, and Kotlin computes the default when the caller omits it
+  or passes an explicit null. `@Default` on the parameter wins. kapt drops the
+  default from its stubs, so the processor reads which parameters have one
+  from the class's Kotlin metadata, with `kotlin-metadata-jvm`, which the
+  template's kapt configuration adds.
+
+Kotlin features the SDK does not support:
+
+- The value of a function parameter's default: the schema shows none, because
+  only Kotlin's compiled code knows it. Declare it with `@Default` to show it.
+- A default value of a constructor parameter: kapt drops it, so the argument
+  is required. Declare the default with `@Default` too.
+- A function with default values and more than 32 parameters: generation fails
+  and names the function.
+- A data class as a property of an object that the entrypoint does not
+  rebuild, such as the module's main object: JSON-B reads that main object
+  without its constructor, and the data class with it. A data class without a
+  no-argument constructor fails the call; one with a no-argument constructor
+  loses the values of its `val` properties. Reading the nested schema field
+  itself works.
+- State in a `var` declared in the class body of an object rebuilt through its
+  constructor, when the `var` is private or has a private setter: the `var`
+  starts from its initial value on each call.
+- Gradle: the template builds with Maven only.
+
+The template targets the latest Kotlin release when this SDK is released: its
+`pom.xml` names the version in `kotlin.version`.
 
 ## Libraries on Maven Central
 

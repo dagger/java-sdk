@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -407,8 +408,119 @@ class ModuleDispatcherTest {
         .isSameAs(resultJson);
   }
 
+  /** The entrypoint rebuilds a Kotlin object through its constructor from these values. */
+  @Test
+  void anObjectsFieldsAreItsJsonValuesByName() {
+    Map<String, TestJson> fields =
+        ModuleDispatcher.fields(
+            TestJson.from("{\"text\":\"hi\",\"length\":2,\"tags\":[\"a\"]}"), TestJson::from);
+
+    assertThat(fields).containsOnlyKeys("text", "length", "tags");
+    assertThat(fields.get("text").convert()).isEqualTo("\"hi\"");
+    assertThat(fields.get("length").convert()).isEqualTo("2");
+    assertThat(fields.get("tags").convert()).isEqualTo("[\"a\"]");
+  }
+
+  @Test
+  void awaitReturnsTheResultOfASuspendFunction() throws Exception {
+    assertThat(ModuleDispatcher.await(CompletableFuture.completedFuture("done"))).isEqualTo("done");
+  }
+
+  @Test
+  void awaitRethrowsTheExceptionOfASuspendFunctionAsItIs() {
+    IllegalStateException failure = new IllegalStateException("boom");
+
+    assertThatThrownBy(() -> ModuleDispatcher.await(CompletableFuture.failedFuture(failure)))
+        .isSameAs(failure);
+  }
+
+  /** reportFailure reports a DaggerQueryException, which is checked, as an API error. */
+  @Test
+  void awaitRethrowsACheckedExceptionOfASuspendFunctionAsItIs() {
+    Exception failure = new java.io.IOException("unreachable");
+
+    assertThatThrownBy(() -> ModuleDispatcher.await(CompletableFuture.failedFuture(failure)))
+        .isSameAs(failure);
+  }
+
+  @Test
+  void awaitRethrowsTheErrorOfASuspendFunctionAsItIs() {
+    AssertionError failure = new AssertionError("broken");
+
+    assertThatThrownBy(() -> ModuleDispatcher.await(CompletableFuture.failedFuture(failure)))
+        .isSameAs(failure);
+  }
+
+  /** kotlinc's layout: the receiver, the arguments, the mask, then a null marker. */
+  @Test
+  void callWithDefaultsCallsTheDefaultsMethodWithTheReceiverTheMaskAndTheMarker() throws Exception {
+    Greeter greeter = new Greeter("Hello");
+
+    assertThat(ModuleDispatcher.callWithDefaults(greeter, "greet", 1, new Object[] {null}))
+        .isEqualTo("Hello, you!");
+    assertThat(ModuleDispatcher.callWithDefaults(greeter, "greet", 0, new Object[] {"Ann"}))
+        .isEqualTo("Hello, Ann!");
+    assertThat(
+            ModuleDispatcher.callWithDefaults(
+                greeter, "join", 0, new Object[] {new String[] {"a", "b"}}))
+        .isEqualTo("a,b");
+  }
+
+  @Test
+  void callWithDefaultsRethrowsTheFunctionsCheckedExceptionAsItIs() {
+    assertThatThrownBy(
+            () -> ModuleDispatcher.callWithDefaults(new Greeter("Hi"), "fail", 0, new Object[0]))
+        .isInstanceOf(java.io.IOException.class)
+        .hasMessage("unreachable");
+  }
+
+  @Test
+  void callWithDefaultsNamesTheMissingDefaultsMethod() {
+    assertThatThrownBy(
+            () -> ModuleDispatcher.callWithDefaults(new Greeter("Hi"), "missing", 0, new Object[0]))
+        .isInstanceOf(NoSuchMethodException.class)
+        .hasMessageContaining("Greeter.missing$default");
+  }
+
+  @Test
+  void aJsonNullIsNullAndAnObjectIsNot() {
+    assertThat(ModuleDispatcher.isNull(TestJson.from("null"))).isTrue();
+    assertThat(ModuleDispatcher.isNull(TestJson.from("{}"))).isFalse();
+  }
+
+  @Test
+  void anArraysElementsAreItsJsonValuesInOrder() {
+    List<TestJson> elements =
+        ModuleDispatcher.elements(TestJson.from("[{\"text\":\"hi\"},2]"), TestJson::from);
+
+    assertThat(elements).extracting(TestJson::convert).containsExactly("{\"text\":\"hi\"}", "2");
+  }
+
   private static TestJson toJson(Object value) throws Exception {
     return TestJson.from(JsonConverter.toJSON(value).convert());
+  }
+
+  /** The methods kotlinc writes for functions with default values, written by hand. */
+  public static class Greeter {
+    private final String greeting;
+
+    Greeter(String greeting) {
+      this.greeting = greeting;
+    }
+
+    public static Object greet$default(Greeter receiver, String name, int defaults, Object marker) {
+      assertThat(marker).isNull();
+      return receiver.greeting + ", " + ((defaults & 1) != 0 ? "you" : name) + "!";
+    }
+
+    public static Object join$default(Greeter receiver, String[] names, int defaults, Object marker) {
+      return String.join(",", names);
+    }
+
+    public static Object fail$default(Greeter receiver, int defaults, Object marker)
+        throws java.io.IOException {
+      throw new java.io.IOException("unreachable");
+    }
   }
 
   public static class Items {

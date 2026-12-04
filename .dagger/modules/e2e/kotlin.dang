@@ -1,0 +1,115 @@
+"""
+Checks of a module made from the kotlin template, on the Dang entrypoint
+generated into it, driven through the CLI of the engine that runs them. kapt
+runs the annotation processor on stubs of the Kotlin sources, so a pass proves
+the template's Kotlin version too.
+"""
+type KotlinChecks {
+  let appName: String! = "kotlin-app"
+  let appPath: String! = ".dagger/modules/e2e/out/kotlin-app"
+  let fixturePath: String! = ".dagger/modules/e2e/fixtures/kotlin"
+  let playgroundRoot: String! = "/work"
+
+  let assert(condition: Boolean!, message: String!): Void {
+    if (condition == false) { raise message }
+    null
+  }
+
+  let generated(ws: Workspace!): Workspace! {
+    javaSdk(template: "kotlin").generateScope(ws.withWorkdir(appPath), isModule: true, name: appName, clients: [])
+  }
+
+  """
+  The template's module, generated again with the fixture's source in place of
+  the template's.
+  """
+  let fixture(ws: Workspace!): Workspace! {
+    let withSource = generated(ws).withDirectory("/" + appPath, ws.directory("/" + fixturePath))
+    javaSdk.generateScope(withSource.withWorkdir(appPath), isModule: true, name: appName, clients: [])
+  }
+
+  """
+  A container with the CLI of the engine's release, and a git workspace that
+  holds the module at app/.
+  """
+  let playground(app: Directory!): Container! {
+    container
+      .from("registry.dagger.io/engine:" + (version.split("+")[0] ?? version))
+      .withoutEntrypoint
+      .withDirectory(playgroundRoot + "/app", app)
+      .withWorkdir(playgroundRoot)
+      .withExec(["git", "init", "--quiet"])
+  }
+
+  let cli(ctr: Container!, args: [String!]!): Container! {
+    ctr.withExec(["dagger"] + args, experimentalPrivilegedNesting: true, expect: ReturnType.ANY)
+  }
+
+  """
+  Call a function of the module and compare what it prints.
+  """
+  let assertCall(pg: Container!, args: [String!]!, want: String!): Void {
+    let called = cli(pg, ["-m", "app", "call"] + args)
+    let got = called.stdout.trimSpace
+    assert(
+      called.exitCode == 0 and got == want,
+      "dagger call " + args.join(" ") + ": want " + JSON.encode(want) + ", got " + JSON.encode(got) +
+        " (exit code " + JSON.encode(called.exitCode) + ")\n" + called.stderr,
+    )
+  }
+
+  """
+  The template's module lists its function with its KDoc, and its constructor
+  takes the workspace and the default base image.
+  """
+  pub templateCheck(ws: Workspace!): Void @check {
+    let pg = playground(generated(ws).directory("/" + appPath))
+    let listed = cli(pg, ["-m", "app", "functions"])
+    assert(
+      listed.exitCode == 0 and listed.stdout.contains("container") and
+        listed.stdout.contains("A container with the workspace source, ready to build."),
+      "dagger functions did not list the template's function with its KDoc:\n" + listed.stdout + listed.stderr,
+    )
+    assertCall(pg, ["container", "workdir"], "/src")
+    null
+  }
+
+  """
+  The fixture's module lists its KDoc as descriptions, and its calls take a
+  nullable parameter as an optional argument, return a data class whose
+  properties are fields and whose function runs on them, take and return an
+  enum, rebuild a data class that holds another and a list of them, take an
+  absent nullable data class as null, keep a var of a class body across
+  calls, and give an absent argument its Kotlin default value.
+  """
+  pub fixtureCheck(ws: Workspace!): Void @check {
+    let pg = playground(fixture(ws).directory("/" + appPath))
+    let listed = cli(pg, ["-m", "app", "functions"])
+    assert(
+      listed.exitCode == 0 and listed.stdout.contains("Greets someone.") and listed.stdout.contains("Builds a greeting."),
+      "dagger functions did not list the KDoc of the module's functions:\n" + listed.stdout + listed.stderr,
+    )
+    assertCall(pg, ["hello", "--name", "World"], "Hello, World!")
+    assertCall(pg, ["hello", "--name", "World", "--nickname", "Bob"], "Hello, Bob!")
+    assertCall(pg, ["greeting", "--name", "World", "--mood", "CALM", "text"], "Hi, World.")
+    assertCall(pg, ["greeting", "--name", "World", "--mood", "CHEERFUL", "mood"], "CHEERFUL")
+    assertCall(pg, ["greeting", "--name", "World", "--mood", "CHEERFUL", "shout"], "HELLO, WORLD!")
+    assertCall(pg, ["party", "--host", "Ann", "summary"], "HELLO, ANN! Hi, Ann.")
+    assertCall(pg, ["welcome"], "nobody")
+    assertCall(pg, ["repeat", "--word", "ha"], "ha ha")
+    assertCall(pg, ["repeat", "--word", "ha", "--times", "3", "--separator", "-"], "ha-ha-ha")
+    assertCall(pg, ["repeat", "--word", "ha", "--separator", "-"], "ha-ha")
+    assertCall(pg, ["counter", "--name", "n", "bump", "bump", "count"], "2")
+    null
+  }
+
+  """
+  A suspend function returns its result, whether it suspends or not.
+  """
+  pub suspendCheck(ws: Workspace!): Void @check {
+    let pg = playground(fixture(ws).directory("/" + appPath))
+    assertCall(pg, ["later", "--name", "Ann"], "Later, Ann!")
+    assertCall(pg, ["now"], "now")
+    null
+  }
+}

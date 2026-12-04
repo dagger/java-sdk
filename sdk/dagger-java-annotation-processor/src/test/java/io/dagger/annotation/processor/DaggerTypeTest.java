@@ -42,6 +42,7 @@ class DaggerTypeTest {
                 "java.util.Optional<io.dagger.client.modules.core.Container>",
                 TypeKind.DECLARED.name()),
             false,
+            false,
             false);
 
     assertThat(DaggerType.of(field.type()).toDangTypeDef())

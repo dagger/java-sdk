@@ -9,4 +9,5 @@ public record ObjectInfo(
     FieldInfo[] fields,
     FunctionInfo[] functions,
     Optional<FunctionInfo> constructor,
+    Optional<ParameterInfo[]> fieldsConstructor,
     boolean isCollection) {}
