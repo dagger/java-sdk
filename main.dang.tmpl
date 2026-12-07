@@ -37,8 +37,10 @@ type JavaSdk {
   dangEntrypoint: Boolean
 
   """
-  The engine release a module on the entrypoint targets. Only the release this
-  SDK generates for is accepted until Java libraries exist for older ones.
+  The engine release a scope targets, from the first release this SDK runs on
+  to the release it generates for, which is the default. A -SNAPSHOT version,
+  such as 1.0.0-beta.33-SNAPSHOT, builds against the libraries dagger/dagger
+  main publishes, at any version.
   """
   targetVersion: String! = ""
 
@@ -120,6 +122,7 @@ type JavaSdk {
         dangEntrypoint: null,
         clients: clients,
         clientVersion: "",
+        librariesVersion: librariesVersion,
       ).generated
     } else {
       let scope = normalizePath(ws.cwd)
@@ -169,6 +172,7 @@ type JavaSdk {
       dangEntrypoint: entrypointPath,
       clients: clients,
       clientVersion: clientVersion,
+      librariesVersion: librariesVersion,
     ).generated
     sdkHelpers.moduleManifest
       .withName(name: name)
@@ -291,15 +295,38 @@ type JavaSdk {
   let entrypointTarget: String! = "v1.0.0-beta.32"
 
   """
-  The engine release a module on the entrypoint targets, refusing a
-  targetVersion setting for any other release.
+  The engine release a module on the entrypoint targets: the targetVersion
+  release, else the release this SDK generates for. A -SNAPSHOT version keeps
+  that default, because the engine that runs the module may not know the
+  release the snapshot leads to. Any other release, or a value that is not a
+  version, is refused.
   """
   clientVersion: String! {
-    let pinned = "v" + (targetVersion.trimPrefix("v").split("+")[0] ?? targetVersion)
-    if (targetVersion != "" and pinned != entrypointTarget) {
-      raise "targetVersion " + JSON.encode(targetVersion) + " is not " + entrypointTarget + ", the only release this SDK generates for"
+    if (targetVersion == "" or snapshotTarget) {
+      return entrypointTarget
     }
-    entrypointTarget
+    let pinned = "v" + (targetVersion.trimPrefix("v").split("+")[0] ?? targetVersion)
+    if (
+      pinned.containsMatch("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$") == false or pinned.contains("dev") or
+        releasePrecedes(pinned, engineFloor) or releasePrecedes(entrypointTarget, pinned)
+    ) {
+      raise "targetVersion " + JSON.encode(targetVersion) + " is neither a release from " + engineFloor + " to " +
+        entrypointTarget + " nor a -SNAPSHOT version"
+    }
+    pinned
+  }
+
+  """
+  The version of the published Java libraries a scope builds against: the
+  targetVersion -SNAPSHOT as is, else the release clientVersion names, without
+  its leading v.
+  """
+  librariesVersion: String! {
+    if (snapshotTarget) { targetVersion.trimPrefix("v") } else { clientVersion.trimPrefix("v") }
+  }
+
+  let snapshotTarget: Boolean! {
+    targetVersion.containsMatch("^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?-SNAPSHOT$")
   }
 
   """

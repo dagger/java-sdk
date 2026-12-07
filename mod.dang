@@ -44,6 +44,14 @@ type Mod {
   let clientVersion: String!
 
   """
+  The version of the published libraries the scope compiles against:
+  io.dagger:dagger-clients-core, which requires io.dagger:dagger-java-sdk at
+  the same version. Maven Central serves a release; the snapshot repository a
+  -SNAPSHOT.
+  """
+  let librariesVersion: String!
+
+  """
   The SDK built for the module: generated from its plan when it has clients,
   for the engine it runs on.
   """
@@ -286,9 +294,8 @@ type Mod {
   }
 
   """
-  The pom.xml of a plain project with this SDK's profile, which compiles the
-  vendored SDK and core with the dependencies they need, as a module's own
-  build does. It is rewritten on every generation, and active unless
+  The pom.xml of a plain project with this SDK's profile, which depends on the
+  published libraries. It is rewritten on every generation, and active unless
   dagger.sdk.skip is set, for the reason the clients profile is.
   """
   let withSdkProfile(pom: String!): String! {
@@ -297,9 +304,6 @@ type Mod {
 
   let sdkProfileMarker: String! = "dagger-java-sdk sdk"
 
-  """
-  Keep its versions with the ones the module templates' pom.xml pins.
-  """
   let sdkProfile: String! {
     "\n        <!-- " + sdkProfileMarker + ": the Dagger Java SDK and core. DO NOT EDIT. -->" +
       "\n        <profile>" +
@@ -309,30 +313,19 @@ type Mod {
       "\n                    <name>!dagger.sdk.skip</name>" +
       "\n                </property>" +
       "\n            </activation>" +
-      sdkDependencies +
-      "\n            <build>" +
-      "\n                <plugins>" +
-      "\n                    <plugin>" +
-      "\n                        <groupId>org.codehaus.mojo</groupId>" +
-      "\n                        <artifactId>build-helper-maven-plugin</artifactId>" +
-      "\n                        <version>3.3.0</version>" +
-      "\n                        <executions>" +
-      "\n                            <execution>" +
-      "\n                                <id>add-dagger-sdk-sources</id>" +
-      "\n                                <goals>" +
-      "\n                                    <goal>add-source</goal>" +
-      "\n                                </goals>" +
-      "\n                                <configuration>" +
-      "\n                                    <sources>" +
-      "\n                                        <source>sdk/src/main/java</source>" +
-      "\n                                        <source>" + coreClientPath + "</source>" +
-      "\n                                    </sources>" +
-      "\n                                </configuration>" +
-      "\n                            </execution>" +
-      "\n                        </executions>" +
-      "\n                    </plugin>" +
-      "\n                </plugins>" +
-      "\n            </build>" +
+      (if (librariesVersion.hasSuffix("-SNAPSHOT")) {
+        "\n            <repositories>" +
+          "\n                <repository>" +
+          "\n                    <id>dagger-libraries</id>" +
+          "\n                    <url>https://central.sonatype.com/repository/maven-snapshots/</url>" +
+          "\n                    <releases><enabled>false</enabled></releases>" +
+          "\n                    <snapshots><enabled>true</enabled></snapshots>" +
+          "\n                </repository>" +
+          "\n            </repositories>"
+      } else { "" }) +
+      "\n            <dependencies>" +
+      sdkDependency("io.dagger", "dagger-clients-core", librariesVersion, "") +
+      "\n            </dependencies>" +
       "\n        </profile>" +
       "\n        <!-- /" + sdkProfileMarker + " -->"
   }
@@ -351,9 +344,8 @@ type Mod {
   }
 
   """
-  The Maven version a plain project's SDK is built under. One serves every
-  project: only a module's processor compile and its vendored jar read the
-  installed jars back.
+  The Maven version the SDK is built under to generate a plain project's
+  clients. One serves every project: nothing reads the installed jars back.
   """
   let projectSdkVersion: String! = "plain-project"
 
@@ -521,8 +513,7 @@ type Mod {
     let committed = moduleDir(ws, rootPath)
     if (isModule == false) {
       let pom = withClientsProfile(withSdkProfile(committed.file("pom.xml").contents))
-      let vendored = vendoredSdk(projectCoreSchema, projectSdkVersion)
-      return withSdkAndClients(staleClientDirs(committed), vendored, projectCoreSchema, projectSdkVersion, pom)
+      return withSdkAndClients(staleClientDirs(committed), null, projectCoreSchema, projectSdkVersion, pom)
     }
     requireCoreClientSource(committed)
     refuseDangConfig
@@ -579,13 +570,15 @@ type Mod {
   }
 
   """
-  The workspace with the pom.xml, the vendored SDK, core and one package per
-  client written, and the package of each client the scope no longer has
-  removed.
+  The workspace with the pom.xml and one package per client written, the
+  package of each client the scope no longer has removed, and the vendored SDK
+  and core written when given. Otherwise the SDK and core an earlier generation
+  wrote are removed: a directory without the io.dagger.client package is the
+  project's own, such as a Maven module named sdk.
   """
   let withSdkAndClients(
     stale: [String!]!,
-    vendored: Directory!,
+    vendored: Directory,
     introspectionJSON: File!,
     name: String!,
     pom: String!,
@@ -598,8 +591,15 @@ type Mod {
         directory.withDirectory("src/main/java", clientSources(introspectionJSON, name, client)),
       )
     }
-    withClients
-      .withNewFile(workspaceRef(joinPath(rootPath, "pom.xml")), pom)
+    let committed = moduleDir(ws, rootPath)
+    let previous = ["sdk", "clients/core"].filter { dir => committed.exists(dir + "/src/main/java/io/dagger/client") }
+    let written = previous.reduce(withClients.withNewFile(workspaceRef(joinPath(rootPath, "pom.xml")), pom)) { w, dir =>
+      w.withoutDirectory(workspaceRef(joinPath(rootPath, dir)))
+    }
+    if (vendored == null) {
+      return written
+    }
+    written
       .withNewDirectory(workspaceRef(joinPath(rootPath, "sdk")), vendored)
       .withNewDirectory(
         workspaceRef(joinPath(rootPath, coreClientPath)),
@@ -739,7 +739,7 @@ let sdkDependency(groupId: String!, artifactId: String!, version: String!, scope
 
 """
 What the SDK library needs, at the versions the module templates' pom.xml
-pins: a plain project's SDK profile and the published library declare it.
+pins: the published library declares it.
 """
 let sdkDependencies: String! = "\n            <dependencyManagement>" +
   "\n                <dependencies>" +
