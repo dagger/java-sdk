@@ -22,11 +22,6 @@ type Mod {
   let isModule: Boolean!
 
   """
-  Whether to commit the compiled SDK jar into the module (see JavaSdk.vendorSdkJar).
-  """
-  let vendorSdkJar: Boolean!
-
-  """
   Module-relative directory to write the Dang entrypoint into, or null for a
   plain Maven project.
   """
@@ -321,24 +316,6 @@ type Mod {
   let projectSdkVersion: String! = "plain-project"
 
   """
-  Capture the compiled SDK jar as a small local Maven repository to commit under
-  <module>/sdk/repo. Stored at a fixed version so the module pom's
-  dagger-vendored-sdk-jar profile resolves it; the runtime build then compiles
-  only the module's own code against the jar rather than the vendored sources.
-  """
-  let vendoredSdkJar(introspectionJSON: File!, name: String!): Directory! {
-    let jar = sdkBuilt(introspectionJSON, name)
-      .withExec(["sh", "-c", "mkdir -p /out && cp /root/.m2/repository/io/dagger/dagger-java-sdk/" + name + "/dagger-java-sdk-" + name + ".jar /out/dagger-java-sdk-0.21.4.jar"])
-      .file("/out/dagger-java-sdk-0.21.4.jar")
-    directory
-      .withFile("io/dagger/dagger-java-sdk/0.21.4/dagger-java-sdk-0.21.4.jar", jar)
-      .withNewFile(
-        "io/dagger/dagger-java-sdk/0.21.4/dagger-java-sdk-0.21.4.pom",
-        "<project><modelVersion>4.0.0</modelVersion><groupId>io.dagger</groupId><artifactId>dagger-java-sdk</artifactId><version>0.21.4</version><packaging>jar</packaging></project>\n",
-      )
-  }
-
-  """
   Compile the module with the annotation processor enabled (proc=full) so it
   emits io.dagger.gen.entrypoint.Entrypoint under
   target/generated-sources/annotations, for vendoring under
@@ -499,15 +476,7 @@ type Mod {
         workspaceRef(joinPath(rootPath, "src/generated/java")),
         processedModule.directory("/module/target/generated-sources/annotations"),
       )
-    let staged = if (vendorSdkJar) {
-      withJava.withNewDirectory(
-        workspaceRef(joinPath(rootPath, "sdk/repo")),
-        vendoredSdkJar(introspectionJSON, name),
-      )
-    } else {
-      withJava
-    }
-    let withEntrypoint = staged.withDirectory(workspaceRef(entrypointDir), dangEntrypointDir(processedModule, name))
+    let withEntrypoint = withJava.withDirectory(workspaceRef(entrypointDir), dangEntrypointDir(processedModule, name))
     let leaf = ws.directory("/", include: [entrypointConfig])
     let configured = sdkHelpers
       .dangConfig(loadToml: if (leaf.exists(entrypointConfig)) { leaf.file(entrypointConfig) } else { null })
@@ -646,15 +615,12 @@ let codegenBase(introspectionJSON: File!): Container! {
 }
 
 """
-Build and install the SDK + annotation processor jars, returning the maven
-container.
-
-Uses install (rather than generate-sources) so the compiled jars land in the
-local Maven repository, where vendorSdkJar copies the SDK jar from. Jars are
-installed under a per-module version so modules that resolve to different
-schemas (different dependencies, or a different engine) never share a Maven
-coordinate; the codegen plugin keeps its own fixed version and resolves from the
-prebuilt repo. Cached across a module's own edits.
+Generate the SDK's packages, returning the maven container that holds them
+under dagger-java-sdk/target/generated-sources/dagger. The SDK is installed
+under a per-module version so modules that resolve to different schemas
+(different dependencies, or a different engine) never share a Maven coordinate;
+the codegen plugin keeps its own fixed version and resolves from the prebuilt
+repo. Cached across a module's own edits.
 
 Generated from plan when one is given, else from introspectionJSON alone, for
 engineVersion, which decides nullability and Version.
@@ -668,7 +634,7 @@ let sdkCodegen(introspectionJSON: File!, name: String!, plan: Directory, engineV
     versioned.withMountedDirectory("/plan", plan)
   }
   let input = if (plan == null) { "-Ddaggerengine.schema=/schema.json" } else { "-Ddaggerengine.plan=/plan" }
-  planned.withExec(["mvn", "--projects", "dagger-java-sdk,dagger-java-annotation-processor", "--also-make", "install", input, "-Ddaggerengine.version=" + engineVersion, "-Dmaven.test.skip=true", "-Dfmt.skip=true", "--no-transfer-progress"])
+  planned.withExec(["mvn", "--projects", "dagger-java-sdk", "--also-make", "install", input, "-Ddaggerengine.version=" + engineVersion, "-Dmaven.test.skip=true", "-Dfmt.skip=true", "--no-transfer-progress"])
 }
 
 """

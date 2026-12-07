@@ -14,15 +14,6 @@ type JavaSdk {
   template: String! = "default"
 
   """
-  Commit the compiled Dagger Java SDK as a jar into each generated module so its
-  runtime build compiles only the module's own code against the jar instead of
-  recompiling the vendored SDK sources. The sources stay checked in for IDE use.
-  Opt-in (set `settings.vendorSdkJar = true` under `[modules.java-sdk]` in the
-  workspace dagger.toml) because it adds a committed binary artifact.
-  """
-  vendorSdkJar: Boolean! = false
-
-  """
   Has no effect: a client always loads the commit it was generated against. A
   workspace that still sets it keeps loading.
   """
@@ -118,7 +109,6 @@ type JavaSdk {
         rootPath: scope,
         ws: ws,
         isModule: false,
-        vendorSdkJar: false,
         dangEntrypoint: null,
         clients: clients,
         clientVersion: "",
@@ -168,7 +158,6 @@ type JavaSdk {
       rootPath: scope,
       ws: staged,
       isModule: true,
-      vendorSdkJar: vendorSdkJar,
       dangEntrypoint: entrypointPath,
       clients: clients,
       clientVersion: clientVersion,
