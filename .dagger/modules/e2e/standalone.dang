@@ -31,7 +31,8 @@ type StandaloneChecks {
   A plain project with a client gets the client's package only: no SDK, core,
   module config, Java entrypoint or Dang entrypoint. Its pom.xml gains the SDK
   profile, which depends on the published core of the default release from
-  Maven Central with no repository of its own, and the clients profile, and nothing else changes. A -SNAPSHOT targetVersion adds the
+  Maven Central with no repository of its own and no processor, and the
+  clients profile, and nothing else changes. A -SNAPSHOT targetVersion adds the
   snapshot repository. Generating again changes nothing. A scope without a
   pom.xml is refused, and one without clients is left alone.
   """
@@ -59,7 +60,9 @@ type StandaloneChecks {
       "<id>dagger-clients</id>",
       "<source>" + clientDepDir + "/src/main/java</source>",
     ].each { want => assert(pom.contains(want), "the pom.xml does not say " + want + ":\n" + pom) }
-    assert(pom.contains("<repositories>") == false, "the pom.xml adds a repository:\n" + pom)
+    ["<repositories>", "dagger-java-annotation-processor"].each { unwanted =>
+      assert(pom.contains(unwanted) == false, "the pom.xml says " + unwanted + ":\n" + pom)
+    }
     let snapshotPom = generated(ws, javaSdk(targetVersion: "1.0.0-beta.99-SNAPSHOT")).file("/" + appPath + "/pom.xml").contents
     [
       "<url>https://central.sonatype.com/repository/maven-snapshots/</url>",

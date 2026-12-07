@@ -144,18 +144,15 @@ type EntrypointChecks {
   """
   pub staleCheck(ws: Workspace!): Void @check {
     let generated = app(ws)
-    let core = "clients/core/src/main/java/io/dagger/client/modules/core/Container.java"
     let entrypoint = "src/generated/java/io/dagger/gen/entrypoint/Entrypoint.java"
     let source = "src/main/java/io/dagger/modules/entryapp/EntryApp.java"
     let greet = ["-m", "app", "call", "greet", "--name", "World"]
-    [core, entrypoint].each { path =>
-      let called = cli(playground(generated.withNewFile(path, generated.file(path).contents + "// edited by hand\n")), greet)
-      let said = called.stdout + called.stderr
-      assert(
-        called.exitCode != 0 and said.contains("these generated files changed since dagger generate wrote them: " + path + "."),
-        "a call ran with " + path + " edited by hand:\n" + said,
-      )
-    }
+    let edited = cli(playground(generated.withNewFile(entrypoint, generated.file(entrypoint).contents + "// edited by hand\n")), greet)
+    let editedSaid = edited.stdout + edited.stderr
+    assert(
+      edited.exitCode != 0 and editedSaid.contains("these generated files changed since dagger generate wrote them: " + entrypoint + "."),
+      "a call ran with " + entrypoint + " edited by hand:\n" + editedSaid,
+    )
     let withFunction = generated.file(source).contents.replace(
       "  public void nothing() {}\n",
       "  public void nothing() {}\n\n  @Function\n  public String added() {\n    return \"added\";\n  }\n",

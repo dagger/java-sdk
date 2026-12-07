@@ -2,10 +2,10 @@
 Manage Dagger modules that use the Java SDK, and the clients of plain Maven
 projects.
 
-A module vendors the Java SDK as source and commits every file generation
-writes, so the engine generates nothing when it loads the module. A module runs
-on a Dang entrypoint generated into it, and generation moves a module that
-still names a runtime onto it.
+A module depends on the published Java libraries and commits every file
+generation writes, so the engine generates nothing when it loads the module.
+A module runs on a Dang entrypoint generated into it, and generation moves a
+module that still names a runtime onto it.
 """
 type JavaSdk {
   """
@@ -71,8 +71,8 @@ type JavaSdk {
   """
   The Java client root containing the workspace cwd: the directory of the
   nearest pom.xml, relative to the workspace root. Every Java module has one at
-  its root, and the SDK vendored under a module carries none of its own, so the
-  nearest hit is always the owning module. Null when there is none — a project
+  its root, and the clients generated under a module carry none of their own,
+  so the nearest hit is always the owning module. Null when there is none — a project
   built with anything but Maven is not a root this SDK can serve.
   """
   findClientRoot(ws: Workspace!): String {
@@ -92,8 +92,8 @@ type JavaSdk {
   the manifest builder writes a dagger-module.toml that names the entrypoint
   and nothing else. A pre-1.0 dagger.json is removed, so two manifest files
   cannot disagree. A scope without a module, a plain Maven project, gets the
-  same sdk/ and clients/ tree for its clients, compiled by a profile of its
-  pom.xml, and no module config.
+  same clients/ tree for its clients, compiled by a profile of its pom.xml,
+  and no module config.
   """
   generateScope(
     ws: Workspace!,
