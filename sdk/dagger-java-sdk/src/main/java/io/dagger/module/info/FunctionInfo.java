@@ -10,4 +10,5 @@ public record FunctionInfo(
     boolean isCheck,
     boolean isGenerate,
     boolean isUp,
-    boolean isGet) {}
+    boolean isGet,
+    boolean suspend) {}

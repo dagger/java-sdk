@@ -93,6 +93,13 @@ type E2e {
   }
 
   """
+  Checks of a module made from the kotlin template, through the CLI.
+  """
+  kotlin: KotlinChecks! {
+    KotlinChecks()
+  }
+
+  """
   Fail the current check when a condition is false.
   """
   let assert(condition: Boolean!, message: String!): Void {

@@ -73,11 +73,13 @@ type JavaModuleBuild {
 
   """
   Print each committed entrypoint file that differs from the one the processor
-  generated again.
+  generated again, under kapt's output directory for a Kotlin module.
   """
   let staleScript: String! {
     [
-      "diff -r /tmp/committed/java target/generated-sources/annotations >/dev/null || echo src/generated/java",
+      "generated=target/generated-sources/annotations",
+      "test -d target/generated-sources/kapt/compile && generated=target/generated-sources/kapt/compile",
+      "diff -r /tmp/committed/java $generated >/dev/null || echo src/generated/java",
       "cmp -s src/generated/dang/entrypoint/main.dang target/classes/dagger/entrypoint/main.dang || echo src/generated/dang/entrypoint/main.dang",
     ].join("\n")
   }

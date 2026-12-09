@@ -18,6 +18,7 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.io.StringReader;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,6 +28,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -189,6 +192,70 @@ public final class ModuleDispatcher {
             .add(COLLECTION_BASE_FIELD, base)
             .build()
             .toString());
+  }
+
+  /** The fields of an object's state, by name. */
+  public static <J extends Scalar<String>> Map<String, J> fields(
+      J state, Function<String, J> json) {
+    Map<String, J> fields = new HashMap<>();
+    read(state)
+        .asJsonObject()
+        .forEach((name, value) -> fields.put(name, json.apply(value.toString())));
+    return fields;
+  }
+
+  /** Whether the JSON value is null. */
+  public static boolean isNull(Scalar<String> json) {
+    return read(json).getValueType() == JsonValue.ValueType.NULL;
+  }
+
+  /**
+   * The result of a Kotlin suspend function the entrypoint completes {@code future} with, or the
+   * exception it failed with, as it is, so that a failed Dagger call is reported as one.
+   */
+  public static Object await(CompletableFuture<?> future) throws Exception {
+    try {
+      return future.get();
+    } catch (ExecutionException e) {
+      throw unwrapped(e.getCause());
+    }
+  }
+
+  /**
+   * Call the Kotlin function {@code name} of {@code receiver} through the static {@code
+   * name$default} method kotlinc writes for its default values: each bit of {@code defaults} gives
+   * the parameter at its index its default value. javac can't call that synthetic method.
+   */
+  public static Object callWithDefaults(
+      Object receiver, String name, int defaults, Object[] args) throws Exception {
+    for (Method method : receiver.getClass().getDeclaredMethods()) {
+      if (method.getName().equals(name + "$default")
+          && method.getParameterCount() == args.length + 3) {
+        Object[] all = new Object[args.length + 3];
+        all[0] = receiver;
+        System.arraycopy(args, 0, all, 1, args.length);
+        all[args.length + 1] = defaults;
+        try {
+          return method.invoke(null, all);
+        } catch (InvocationTargetException e) {
+          throw unwrapped(e.getCause());
+        }
+      }
+    }
+    throw new NoSuchMethodException(receiver.getClass().getName() + "." + name + "$default");
+  }
+
+  /** An Exception or an Error as it is, and another Throwable in a RuntimeException. */
+  private static Exception unwrapped(Throwable cause) {
+    if (cause instanceof Error error) {
+      throw error;
+    }
+    return cause instanceof Exception exception ? exception : new RuntimeException(cause);
+  }
+
+  /** The elements of a JSON array, in order. */
+  public static <J extends Scalar<String>> List<J> elements(J array, Function<String, J> json) {
+    return read(array).asJsonArray().stream().map(value -> json.apply(value.toString())).toList();
   }
 
   private static JsonValue read(Scalar<String> json) {

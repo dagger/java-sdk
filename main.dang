@@ -9,7 +9,7 @@ module that still names a runtime onto it.
 """
 type JavaSdk {
   """
-  Starter under templates/<template> for a module generated without source: default*, empty, legacy
+  Starter under templates/<template> for a module generated without source: default*, empty, kotlin, legacy
   """
   template: String! = "default"
 
