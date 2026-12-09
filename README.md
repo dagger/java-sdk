@@ -3,9 +3,10 @@
 The user experience for authoring Dagger modules in Java, and for calling
 modules from Java programs.
 
-A Java module is **self-contained**: the Dagger Java SDK is vendored into it as
-buildable source, every file generation writes is committed, and **nothing is
-generated when the engine loads the module**. The module builds with a plain
+A Java module depends on the published Dagger Java libraries and annotation
+processor, vendors its clients as buildable source, commits every file
+generation writes, and **nothing is generated when the engine loads the
+module**. The module builds with a plain
 `mvn package`, in an IDE or in CI, without Dagger.
 
 > This repository owns both halves of the Java SDK. The root Dang module
@@ -63,11 +64,12 @@ generates the SDK bindings in one step:
   src/generated/dang/entrypoint/build.dang                      # the jar's Maven build
   src/generated/dang/entrypoint/dang.toml                       # the Dang and Dagger versions it is written against
   src/generated/sha256sums                                      # every generated file, with its SHA-256
-  sdk/src/main/java/...                                         # vendored SDK library
-  sdk/src/processor/java/...                                    # vendored annotation processor
-  clients/core/src/main/java/...                                # the engine's core API (from the engine schema)
   clients/<name>/src/main/java/...                              # one package per module client
 ```
+
+The SDK library, the core API and the annotation processor are not generated
+into the module: its `pom.xml` depends on the published libraries (see
+[Libraries on Maven Central](#libraries-on-maven-central)).
 
 The SDK settings become typed flags on `dagger module init java` and are
 persisted on the scope:
@@ -93,11 +95,12 @@ This regenerates every scope recorded in `dagger.toml`: each module, and each
 plain project with clients. The engine narrows the set to the scopes containing
 your current directory, so running it inside a module regenerates that module.
 
-Generation runs Maven in containers this SDK controls: it builds the vendored
-codegen plugin, generates core from the engine's introspection schema and each
-client from its target's schema, vendors the SDK library and annotation
-processor as source, and runs the processor once to produce the entrypoint. It
-does not delegate code generation back to the engine.
+Generation runs Maven in containers this SDK controls: it builds this
+repository's codegen plugin, generates each client from its target's schema,
+and runs the published annotation processor once to produce the entrypoint. It
+does not delegate code generation back to the engine. It removes the SDK
+library, the annotation processor and core an earlier generation wrote under
+`sdk/` and `clients/core`.
 
 A Java scope is a directory with a `pom.xml`. `findClientRoot` answers with the
 nearest one at or above your current directory, which is how
@@ -163,14 +166,42 @@ first.
 
 ### The engine release a module targets
 
-A module on the entrypoint targets `v1.0.0-beta.31`: its bindings use the
-running engine's view of that release, its entrypoint sets
+A module on the entrypoint targets `v1.0.0-beta.32` by default: its bindings
+use the running engine's view of that release, its entrypoint sets
 `DAGGER_CLIENT_VERSION` on the process that runs a call, and generation writes
 `src/generated/dang/entrypoint/dang.toml` with `dang = "2.1"` and that release
 on the `Dagger` import. Generation keeps other files and settings there, drops
 comments, and refuses settings it would break. Those files are listed in
-`src/generated/sha256sums`, so after editing one, run `dagger generate`. The
-`targetVersion` scope setting accepts only that release.
+`src/generated/sha256sums`, so after editing one, run `dagger generate`.
+
+The `targetVersion` scope setting picks that release and the version of the
+[published libraries](#libraries-on-maven-central) the scope builds against:
+
+- Unset, the scope targets `v1.0.0-beta.32` and builds against the
+  `1.0.0-beta.32` libraries from Maven Central.
+- A release from `v1.0.0-beta.26` to `v1.0.0-beta.32`, with or without the
+  `v`, is the release the module targets and the version of the libraries,
+  from Maven Central.
+- A version with `-SNAPSHOT`, such as `1.0.0-beta.33-SNAPSHOT`, is the version
+  of the libraries as is, at any version. The `dagger-sdk` profile adds the
+  snapshot repository for it. The module still targets `v1.0.0-beta.32`,
+  because the engine that runs it may not know the release the snapshot leads
+  to.
+- Any other value is refused.
+
+To build every scope against the libraries of a development version of
+dagger/dagger, set a `-SNAPSHOT` on the SDK module in `dagger.toml`:
+
+```toml
+[modules.java-sdk.settings]
+targetVersion = "1.0.0-beta.33-SNAPSHOT"
+```
+
+Then run `dagger generate` to rewrite each scope's `pom.xml`.
+
+A scope's own setting, under `[sdks.java.scopes."path/to/module".settings]`,
+takes precedence over the SDK module's. A plain project reads the setting the
+same way, for its libraries only.
 
 Generated Java names follow Java's conventions as the engine formats them:
 `Json`, `Id` and `Llm` for `JSON`, `ID` and `LLM`, `asJson()` for `asJSON`, and
@@ -191,16 +222,18 @@ names the files. Before it runs the jar, `build.dang` checks two things:
   removed or changed without `dagger generate` fails the call.
 
 A change to a function's body alone generates the same entrypoint, so the call
-runs the new code. `dagger generate` writes the stale files again. With
-`vendorSdkJar`, the build compiles against the vendored jar, which has no
-annotation processor, so only the first check applies. `dagger functions` reads
-the committed `main.dang` and checks nothing.
+runs the new code. `dagger generate` writes the stale files again. `dagger
+functions` reads the committed `main.dang` and checks nothing.
+
+The `vendorSdkJar` setting is removed: a module builds against the published
+libraries, and generation removes a jar it committed under `sdk/repo` with the
+rest of the earlier `sdk/`.
 
 ## The core API
 
 The engine's own API is a client package, `io.dagger.client.modules.core`,
-generated under `clients/core`. Module code enters it through `core()`, a
-static method of its root class `Core`:
+published as `io.dagger:dagger-clients-core`. Module code enters it through
+`core()`, a static method of its root class `Core`:
 
 ```java
 import static io.dagger.client.modules.core.Core.core;
@@ -214,16 +247,24 @@ Container same = core(session).container().from("alpine:3.22"); // an io.dagger.
 `Dagger.dag()` returns that `io.dagger.client.Session`, which has no API of
 its own. The hand-written runtime stays in `io.dagger.client`: `Dagger`,
 `Session` and the exceptions under `io.dagger.client.exception`.
-`io.dagger.client.Version`, the engine version the SDK was generated for, is
-generated into the vendored SDK, not into core.
+`io.dagger.client.Version`, the engine release the library was published for,
+is in `dagger-java-sdk`, not in core.
+
+The published core is the client's API: it also has `host()` and the engine's
+own types, which a module's view of core hides. A module compiles a call to
+them, and the engine refuses it when the function runs.
+
+The published core is the API of the release its version names. A `-SNAPSHOT`
+core is the API of dagger/dagger `main`, whatever engine runs the code: on a
+released engine, or in a module that targets an older release, a field or
+argument newer than that engine compiles and fails when it is called. Each push
+to `main` replaces the snapshot.
 
 ### Upgrade a module written against `dag()`
 
 This SDK keeps no compatibility layer. Module code that calls
 `dag().container()` or imports a core type from `io.dagger.client` no longer
-compiles. `dagger generate` refuses a `pom.xml` that still compiles
-`sdk/src/generated/java`, where core was generated before, and then fails with
-the compiler's error:
+compiles. `dagger generate` fails with the compiler's error:
 
 ```
 cannot find symbol
@@ -233,8 +274,7 @@ cannot find symbol
 
 To upgrade the module:
 
-1. In `pom.xml`, replace `<source>sdk/src/generated/java</source>` with
-   `<source>clients/core/src/main/java</source>`.
+1. In `pom.xml`, remove `<source>sdk/src/generated/java</source>`.
 2. Replace `import static io.dagger.client.Dagger.dag;` with
    `import static io.dagger.client.modules.core.Core.core;`.
 3. Replace each `dag().` call with `core().`.
@@ -326,25 +366,20 @@ through clients too. Add a client from inside the project:
 dagger module client add <module-ref> --sdk java
 ```
 
-Generation writes the tree a module gets, without the module's own files:
+Generation writes the client packages only:
 
 ```
 <project>/
   pom.xml                            # gains the dagger-sdk and dagger-clients profiles
-  sdk/src/main/java/...              # vendored SDK library
-  sdk/src/processor/java/...         # vendored annotation processor, not compiled here
-  clients/core/src/main/java/...     # the engine's core API, as a client sees it
   clients/<name>/src/main/java/...   # one package per client
 ```
 
-The `dagger-sdk` profile compiles `sdk/` and `clients/core` and adds the
-dependencies they need. The `dagger-clients` profile compiles each client's
-package, as in a module. Generation rewrites both profiles every time, so do not
-edit them. The SDK sources need Java 17 or later.
-
-A client package is the same in a project as in a module. Core is not: a
-project gets the engine's client API, which has `host()` and the engine's own
-types that a module's core hides.
+The `dagger-sdk` profile depends on the published libraries, at the version
+[`targetVersion`](#the-engine-release-a-module-targets) picks. The
+`dagger-clients` profile compiles each client's package, as in a module.
+Generation rewrites both profiles every time, so do not edit them. The
+libraries need Java 17 or later. A client package is the same in a project as
+in a module.
 
 A program calls a client with no connection code:
 
@@ -379,8 +414,8 @@ this module, at the release's version without the `v`:
   `dagger-java-sdk` at exactly the same version.
 - `io.dagger:dagger-java-annotation-processor`, the annotation processor that
   generates a module's entrypoints, which requires `dagger-clients-core` at
-  exactly the same version. Only a Dagger module's build needs it, and nothing
-  consumes it yet.
+  exactly the same version. Only a Dagger module's build needs it: the
+  `dagger-sdk` profile of a module adds it with the `provided` scope.
 
 A program that calls only the core API depends on `dagger-clients-core`:
 
@@ -392,7 +427,12 @@ A program that calls only the core API depends on `dagger-clients-core`:
 </dependency>
 ```
 
-A module, and a project with clients, keep the vendored SDK.
+Generated modules and projects depend on these libraries at the version
+[`targetVersion`](#the-engine-release-a-module-targets) picks: a release from
+Maven Central, or the `-SNAPSHOT` that each push to dagger/dagger `main`
+publishes, from the snapshot repository
+`https://central.sonatype.com/repository/maven-snapshots/`. Building needs
+network access to Maven Central, and to that repository for a `-SNAPSHOT`.
 
 ## Collections
 

@@ -2,25 +2,16 @@
 Manage Dagger modules that use the Java SDK, and the clients of plain Maven
 projects.
 
-A module vendors the Java SDK as source and commits every file generation
-writes, so the engine generates nothing when it loads the module. A module runs
-on a Dang entrypoint generated into it, and generation moves a module that
-still names a runtime onto it.
+A module depends on the published Java libraries and commits every file
+generation writes, so the engine generates nothing when it loads the module.
+A module runs on a Dang entrypoint generated into it, and generation moves a
+module that still names a runtime onto it.
 """
 type JavaSdk {
   """
   Starter under templates/<template> for a module generated without source: default*, empty, legacy
   """
   template: String! = "default"
-
-  """
-  Commit the compiled Dagger Java SDK as a jar into each generated module so its
-  runtime build compiles only the module's own code against the jar instead of
-  recompiling the vendored SDK sources. The sources stay checked in for IDE use.
-  Opt-in (set `settings.vendorSdkJar = true` under `[modules.java-sdk]` in the
-  workspace dagger.toml) because it adds a committed binary artifact.
-  """
-  vendorSdkJar: Boolean! = false
 
   """
   Has no effect: a client always loads the commit it was generated against. A
@@ -37,8 +28,10 @@ type JavaSdk {
   dangEntrypoint: Boolean
 
   """
-  The engine release a module on the entrypoint targets. Only the release this
-  SDK generates for is accepted until Java libraries exist for older ones.
+  The engine release a scope targets, from the first release this SDK runs on
+  to the release it generates for, which is the default. A -SNAPSHOT version,
+  such as 1.0.0-beta.33-SNAPSHOT, builds against the libraries dagger/dagger
+  main publishes, at any version.
   """
   targetVersion: String! = ""
 
@@ -69,8 +62,8 @@ type JavaSdk {
   """
   The Java client root containing the workspace cwd: the directory of the
   nearest pom.xml, relative to the workspace root. Every Java module has one at
-  its root, and the SDK vendored under a module carries none of its own, so the
-  nearest hit is always the owning module. Null when there is none — a project
+  its root, and the clients generated under a module carry none of their own,
+  so the nearest hit is always the owning module. Null when there is none — a project
   built with anything but Maven is not a root this SDK can serve.
   """
   findClientRoot(ws: Workspace!): String {
@@ -90,8 +83,8 @@ type JavaSdk {
   the manifest builder writes a dagger-module.toml that names the entrypoint
   and nothing else. A pre-1.0 dagger.json is removed, so two manifest files
   cannot disagree. A scope without a module, a plain Maven project, gets the
-  same sdk/ and clients/ tree for its clients, compiled by a profile of its
-  pom.xml, and no module config.
+  same clients/ tree for its clients, compiled by a profile of its pom.xml,
+  and no module config.
   """
   generateScope(
     ws: Workspace!,
@@ -116,10 +109,10 @@ type JavaSdk {
         rootPath: scope,
         ws: ws,
         isModule: false,
-        vendorSdkJar: false,
         dangEntrypoint: null,
         clients: clients,
         clientVersion: "",
+        librariesVersion: librariesVersion,
       ).generated
     } else {
       let scope = normalizePath(ws.cwd)
@@ -165,10 +158,10 @@ type JavaSdk {
       rootPath: scope,
       ws: staged,
       isModule: true,
-      vendorSdkJar: vendorSdkJar,
       dangEntrypoint: entrypointPath,
       clients: clients,
       clientVersion: clientVersion,
+      librariesVersion: librariesVersion,
     ).generated
     sdkHelpers.moduleManifest
       .withName(name: name)
@@ -288,18 +281,41 @@ type JavaSdk {
   The engine release a module on the entrypoint is staged at, so its bindings
   are generated from the API view its entrypoint imports.
   """
-  let entrypointTarget: String! = "v1.0.0-beta.31"
+  let entrypointTarget: String! = "v1.0.0-beta.32"
 
   """
-  The engine release a module on the entrypoint targets, refusing a
-  targetVersion setting for any other release.
+  The engine release a module on the entrypoint targets: the targetVersion
+  release, else the release this SDK generates for. A -SNAPSHOT version keeps
+  that default, because the engine that runs the module may not know the
+  release the snapshot leads to. Any other release, or a value that is not a
+  version, is refused.
   """
   clientVersion: String! {
-    let pinned = "v" + (targetVersion.trimPrefix("v").split("+")[0] ?? targetVersion)
-    if (targetVersion != "" and pinned != entrypointTarget) {
-      raise "targetVersion " + JSON.encode(targetVersion) + " is not " + entrypointTarget + ", the only release this SDK generates for"
+    if (targetVersion == "" or snapshotTarget) {
+      return entrypointTarget
     }
-    entrypointTarget
+    let pinned = "v" + (targetVersion.trimPrefix("v").split("+")[0] ?? targetVersion)
+    if (
+      pinned.containsMatch("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$") == false or pinned.contains("dev") or
+        releasePrecedes(pinned, engineFloor) or releasePrecedes(entrypointTarget, pinned)
+    ) {
+      raise "targetVersion " + JSON.encode(targetVersion) + " is neither a release from " + engineFloor + " to " +
+        entrypointTarget + " nor a -SNAPSHOT version"
+    }
+    pinned
+  }
+
+  """
+  The version of the published Java libraries a scope builds against: the
+  targetVersion -SNAPSHOT as is, else the release clientVersion names, without
+  its leading v.
+  """
+  librariesVersion: String! {
+    if (snapshotTarget) { targetVersion.trimPrefix("v") } else { clientVersion.trimPrefix("v") }
+  }
+
+  let snapshotTarget: Boolean! {
+    targetVersion.containsMatch("^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?-SNAPSHOT$")
   }
 
   """

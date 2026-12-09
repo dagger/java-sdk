@@ -16,8 +16,7 @@ type E2e {
   # dagSource — package io.dagger.modules.newapp, class NewApp — and
   # newModuleSourcePath are derived from this name by hand and have to be
   # changed with it. Checks that just need *a* module reuse the
-  # name so they share one vendored SDK build: the SDK jars are installed under
-  # a per-module Maven version, so a second name costs a second build.
+  # name so they share one generated module build.
   let newModuleName: String! = "new-app"
   let newModulePath: String! = outputRoot + "/" + newModuleName
   let newModuleSourcePath: String! = "src/main/java/io/dagger/modules/newapp/NewApp.java"
@@ -44,8 +43,6 @@ type E2e {
   let defaultsAppPath: String! = outputRoot + "/" + defaultsAppName
   let clientDefaultsPackagePath: String! = "clients/client-defaults/src/main/java/io/dagger/client/modules/clientdefaults"
 
-  let vendoredBindings: String! = "sdk/src/main/java/io/dagger/client/Dagger.java"
-  let corePackagePath: String! = "clients/core/src/main/java/io/dagger/client/modules/core"
   let entrypointPath: String! = "src/generated/java/io/dagger/gen/entrypoint/Entrypoint.java"
   let dangEntrypointPath: String! = "src/generated/dang/entrypoint"
 
@@ -142,8 +139,7 @@ type E2e {
   """
   findClientRoot answers with the directory of the nearest pom.xml, as a path
   relative to the workspace root: the module itself from inside it, the owning
-  module from a subdirectory, the owning module from inside its vendored SDK,
-  and null where no pom.xml is in scope.
+  module from a subdirectory, and null where no pom.xml is in scope.
   """
   findClientRootCheck(ws: Workspace!): Void @check {
     assert(
@@ -153,15 +149,6 @@ type E2e {
     assert(
       javaSdk.findClientRoot(ws.withWorkdir(lookupNestedPath)) == lookupModulePath,
       "findClientRoot should find the module owning a nested path",
-    )
-
-    # A module's vendored SDK has no pom.xml of its own, so the module answers
-    # for it; nothing has to lift a hit out of sdk/ the way python-sdk does.
-    let vendored = lookupModulePath + "/sdk/src/main/java"
-    let withVendoredSdk = ws.withNewFile("/" + vendored + "/.keep", "")
-    assert(
-      javaSdk.findClientRoot(withVendoredSdk.withWorkdir(vendored)) == lookupModulePath,
-      "findClientRoot should answer with the module owning a vendored sdk/",
     )
 
     assert(
@@ -179,8 +166,10 @@ type E2e {
   """
   generateScope initializes a scope that has no config: the template, a
   dagger-module.toml that names the Dang entrypoint and nothing else, the
-  generated bindings, and both entrypoints, the Java one and the Dang one, all
-  under the scope, with the workspace cwd and the files already there untouched.
+  generated bindings, both entrypoints, the Java one and the Dang one, and a
+  pom.xml that takes the libraries and the processor of the default release
+  from Maven Central, and nothing else, all under the scope, with the
+  workspace cwd and the files already there untouched.
 
   Generating the result again changes nothing, so generation is reproducible and
   a manifest that already says the right thing is not rewritten. A deleted
@@ -202,8 +191,18 @@ type E2e {
     )
     assertAdded(changes, newModulePath + "/pom.xml")
     assertAdded(changes, newModulePath + "/src/main/java/io/dagger/modules/newapp/NewApp.java")
-    assertAdded(changes, newModulePath + "/" + vendoredBindings)
-    assertAdded(changes, newModulePath + "/" + corePackagePath + "/Core.java")
+    let owned = [".gitattributes", ".gitignore", "dagger-module.toml", "pom.xml", "src/", "clients/"]
+    let extra = changes.addedPaths.filter { path =>
+      owned.filter { prefix => path.hasPrefix(newModulePath + "/" + prefix) }.length == 0
+    }
+    assert(extra.length == 0, "generation wrote more than the module's code, pom.xml, entrypoints and clients: " + extra.join(", "))
+    let pom = generated.file("/" + newModulePath + "/pom.xml").contents
+    [
+      "<artifactId>dagger-java-annotation-processor</artifactId>",
+      "<version>" + javaSdk.librariesVersion + "</version>",
+      "<scope>provided</scope>",
+    ].each { want => assert(pom.contains(want), "the pom.xml does not say " + want + ":\n" + pom) }
+    assert(pom.contains("<repositories>") == false, "the pom.xml names a repository:\n" + pom)
     assertAdded(changes, newModulePath + "/" + entrypointPath)
     assertAdded(changes, newModulePath + "/" + dangEntrypointPath + "/main.dang")
     assertAdded(changes, newModulePath + "/" + dangEntrypointPath + "/build.dang")
@@ -226,6 +225,8 @@ type E2e {
     assertContainsAll(changes.after.file(newModulePath + "/pom.xml").contents, [
       "<dagger.proc>none</dagger.proc>",
       "<artifactId>" + newModuleName + "</artifactId>",
+      "<id>dagger-sdk</id>",
+      "<artifactId>dagger-clients-core</artifactId>",
     ])
 
     let again = javaSdk
@@ -296,8 +297,7 @@ type E2e {
   """
   generateScopeMigrateCheck(ws: Workspace!): Void @check {
     # Built from a generated module rather than a committed stub, because
-    # generateScope always generates and so needs a module Maven can build. Same
-    # module name as generateScopeInitCheck, so the vendored SDK build is shared.
+    # generateScope always generates and so needs a module Maven can build.
     let scaffolded = javaSdk.generateScope(
       ws.withWorkdir(newModulePath),
       isModule: true,
@@ -361,8 +361,7 @@ type E2e {
       "ModuleTarget.local(\"/" + clientDepPath + "\")",
       "the client does not load its target by its path from the workspace root",
     )
-    assert(module.exists(corePackagePath + "/ClientDep.java") == false, "core holds a type of the client")
-    assertNotContains(module.file(corePackagePath + "/Core.java").contents, "clientDep", "core enters the client")
+    assert(module.exists("clients/core") == false, "a module with a client got a generated core")
     assertContains(
       module.file("pom.xml").contents,
       "<source>clients/client-dep/src/main/java</source>",
@@ -463,8 +462,6 @@ type E2e {
   Optional return is valid Java.
   """
   nullableReturnCheck(ws: Workspace!): Void @check {
-    # Same scope and module name as generateScopeInitCheck, so both checks share
-    # the vendored SDK build instead of each paying for one of their own.
     let scoped = ws.withWorkdir(newModulePath)
     let scaffolded = javaSdk.generateScope(scoped, isModule: true, name: newModuleName, clients: [])
     let withSource = scaffolded.withNewFile(
@@ -490,12 +487,11 @@ type E2e {
   }
 
   """
-  A module compiles against the core client package: core() over the session
+  A module compiles against the published core: core() over the session
   Dagger.dag() holds, core(session) over a session it names, and core types
-  imported from io.dagger.client.modules.core. Generation writes core under
-  clients/core and nothing under sdk/src/generated, and a plain Maven build of
-  the module compiles. A pom.xml that still compiles sdk/src/generated/java is
-  refused by name.
+  imported from io.dagger.client.modules.core. Generation writes no SDK library,
+  no processor and no core, and a plain Maven build of the module compiles.
+  Generating again removes the processor and core an earlier generation wrote.
   """
   coreClientCheck(ws: Workspace!): Void @check {
     let scaffolded = javaSdk.generateScope(ws.withWorkdir(newModulePath), isModule: true, name: newModuleName, clients: [])
@@ -506,27 +502,26 @@ type E2e {
       clients: [],
     )
     let module = generated.directory("/" + newModulePath)
-    assert(module.exists(corePackagePath + "/Core.java"), "core was not generated under " + corePackagePath)
-    assert(module.exists("sdk/src/generated") == false, "core was generated under sdk/src/generated too")
+    ["clients/core", "sdk"].each { path =>
+      assert(module.exists(path) == false, "generation wrote " + path)
+    }
     let built = mavenCompile(module)
-    assert(built.exitCode == 0, "the module did not compile against the core client:\n" + built.stdout)
+    assert(built.exitCode == 0, "the module did not compile against the published core:\n" + built.stdout)
 
-    let pomPath = "/" + newModulePath + "/pom.xml"
-    let oldPom = generated.withNewFile(
-      pomPath,
-      generated.file(pomPath).contents.replace(
-        "<source>clients/core/src/main/java</source>",
-        "<source>sdk/src/generated/java</source>",
-      ),
-    )
-    let refused = javaSdk
-      .generateScope(oldPom, isModule: true, name: newModuleName, clients: [])
-      .cwd rescue { err: Error => err.message }
-    assertContains(
-      refused,
-      "pom.xml does not compile the core client",
-      "a pom.xml without the core client source root was not refused: " + refused,
-    )
+    let root = "/" + newModulePath + "/"
+    let migrated = javaSdk
+      .generateScope(
+        generated
+          .withNewFile(root + "sdk/src/processor/java/io/dagger/annotation/processor/DaggerModuleAnnotationProcessor.java", "package io.dagger.annotation.processor;\n")
+          .withNewFile(root + "clients/core/src/main/java/io/dagger/client/modules/core/Core.java", "package io.dagger.client.modules.core;\n"),
+        isModule: true,
+        name: newModuleName,
+        clients: [],
+      )
+      .directory("/" + newModulePath)
+    ["sdk", "clients/core"].each { path =>
+      assert(migrated.exists(path) == false, "generation kept the earlier generation's " + path)
+    }
     null
   }
 
@@ -561,8 +556,8 @@ type E2e {
 
   """
   A plain Maven compile of a generated module, as an IDE and the engine's
-  build run it: the vendored SDK, the core client and the module's own code
-  from source.
+  build run it: the module's own code and its clients from source, against the
+  published libraries.
   """
   let mavenCompile(module: Directory!): Container! {
     container
@@ -643,9 +638,8 @@ type E2e {
       .withExec(["test", "!", "-e", modulePath + "/dagger.json"])
       .withExec(["test", "-f", modulePath + "/pom.xml"])
       .withExec(["test", "-f", modulePath + "/src/main/java/io/dagger/modules/e2esmoke/E2eSmoke.java"])
-      .withExec(["test", "-f", modulePath + "/sdk/src/main/java/io/dagger/client/Dagger.java"])
-      .withExec(["test", "-f", modulePath + "/clients/core/src/main/java/io/dagger/client/modules/core/Core.java"])
-      .withExec(["test", "!", "-e", modulePath + "/sdk/src/generated"])
+      .withExec(["test", "!", "-e", modulePath + "/sdk"])
+      .withExec(["test", "!", "-e", modulePath + "/clients/core"])
       .withExec(["test", "-f", modulePath + "/src/generated/java/io/dagger/gen/entrypoint/Entrypoint.java"])
       .withExec(["test", "-f", modulePath + "/src/generated/dang/entrypoint/main.dang"])
       .withExec(["grep", "-q", "^\\[entrypoint\\]$", modulePath + "/dagger-module.toml"])

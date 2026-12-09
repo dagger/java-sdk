@@ -18,13 +18,6 @@ type JavaModuleBuild {
   let buildOutputExclude: [String!]! = ["**/target/**"]
 
   """
-  The jar of the SDK that vendorSdkJar commits into the module. It has no
-  annotation processor, so a module that has it is packaged with its committed
-  entrypoint and compared with nothing.
-  """
-  let vendoredSdkJar: String! = "sdk/repo/io/dagger/dagger-java-sdk/0.21.4/dagger-java-sdk-0.21.4.jar"
-
-  """
   The module's shaded jar, packaged with the entrypoint the annotation processor
   generates from the module's code at call time. It is refused when a generated
   file changed since dagger generate wrote it, or when that entrypoint differs
@@ -43,26 +36,20 @@ type JavaModuleBuild {
     let named = module
       .withEnvVariable("_DAGGER_JAVA_SDK_MODULE_NAME", "<module-name>")
       .withEnvVariable("_DAGGER_JAVA_SDK_CLIENT_VERSION", "<client-version>")
-    let vendored = currentModule.contextDirectory.directory(currentModule.sourceSubpath).exists(vendoredSdkJar)
-    let built = if (vendored) {
-      named.withExec(["mvn", "package"] + mavenFlags)
-    } else {
-      # The processor writes the entrypoint again, under target/, and the
-      # committed one is compared with it.
-      let packaged = named
-        .withoutDirectory("src/generated/java")
-        .withExec(["mvn", "package", "-Ddagger.proc=full"] + mavenFlags)
-      refuseStale(
-        packaged
-          .withDirectory("/tmp/committed/java", module.directory("src/generated/java"))
-          .withExec(["sh", "-c", staleScript])
-          .stdout,
-        "the module's code no longer generates these committed files",
-      )
+    # The processor writes the entrypoint again, under target/, and the
+    # committed one is compared with it.
+    let packaged = named
+      .withoutDirectory("src/generated/java")
+      .withExec(["mvn", "package", "-Ddagger.proc=full"] + mavenFlags)
+    refuseStale(
       packaged
-    }
+        .withDirectory("/tmp/committed/java", module.directory("src/generated/java"))
+        .withExec(["sh", "-c", staleScript])
+        .stdout,
+      "the module's code no longer generates these committed files",
+    )
     # The shade plugin leaves the unshaded artifact beside the shaded one.
-    built
+    packaged
       .withExec(["sh", "-c", "set -e; jar=$(ls -1 target/*.jar 2>/dev/null | grep -v '/original-' | head -n1); test -n \"$jar\" || { echo \"no packaged jar found in $(pwd)/target\" >&2; exit 1; }; cp \"$jar\" /tmp/module.jar"])
       .file("/tmp/module.jar")
   }
