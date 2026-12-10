@@ -260,16 +260,17 @@ type Mod {
 
   """
   The pom.xml with this SDK's profile, which depends on the published
-  libraries. It is rewritten on every generation, and active unless
-  dagger.sdk.skip is set, for the reason the clients profile is.
+  libraries, and on the Clojure front end for a pom that sets
+  dagger.clojure.namespace. It is rewritten on every generation, and active
+  unless dagger.sdk.skip is set, for the reason the clients profile is.
   """
   let withSdkProfile(pom: String!): String! {
-    withMarkedProfile(pom, sdkProfileMarker, sdkProfile)
+    withMarkedProfile(pom, sdkProfileMarker, sdkProfile(pom.contains("<dagger.clojure.namespace>")))
   }
 
   let sdkProfileMarker: String! = "dagger-java-sdk sdk"
 
-  let sdkProfile: String! {
+  let sdkProfile(clojure: Boolean!): String! {
     "\n        <!-- " + sdkProfileMarker + ": the Dagger Java SDK, core and, for a module, the annotation processor. DO NOT EDIT. -->" +
       "\n        <profile>" +
       "\n            <id>dagger-sdk</id>" +
@@ -291,6 +292,7 @@ type Mod {
       "\n            <dependencies>" +
       sdkDependency("io.dagger", "dagger-clients-core", librariesVersion, "") +
       (if (isModule) { sdkDependency("io.dagger", "dagger-java-annotation-processor", librariesVersion, "provided") } else { "" }) +
+      (if (clojure) { sdkDependency("io.dagger", "dagger-clojure", librariesVersion, "") } else { "" }) +
       "\n            </dependencies>" +
       "\n        </profile>" +
       "\n        <!-- /" + sdkProfileMarker + " -->"
