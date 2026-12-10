@@ -100,6 +100,13 @@ type E2e {
   }
 
   """
+  Checks of a Clojure module, through the CLI.
+  """
+  clojure: ClojureChecks! {
+    ClojureChecks()
+  }
+
+  """
   Fail the current check when a condition is false.
   """
   let assert(condition: Boolean!, message: String!): Void {
