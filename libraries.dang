@@ -1,9 +1,10 @@
 """
 The Java libraries a Dagger release publishes to Maven Central:
 io.dagger:dagger-java-sdk, the SDK library, io.dagger:dagger-clients-core,
-the core client generated from the release's API, and
+the core client generated from the release's API,
 io.dagger:dagger-java-annotation-processor, the processor that generates a
-module's entrypoints. Core requires the library, and the processor requires
+module's entrypoints, and io.dagger:dagger-clojure, the front end of Clojure
+modules. Core requires the library, and the processor and the front end require
 core, at exactly their own version.
 """
 type Libraries {
@@ -37,12 +38,17 @@ type Libraries {
       sdkDependency("com.github.javaparser", "javaparser-core", "3.28.0", "") +
       sdkDependency("com.google.auto.service", "auto-service-annotations", "1.1.1", "provided") +
       "\n    </dependencies>"
+    let clojureDependencies = "\n    <dependencies>" +
+      sdkDependency("io.dagger", "dagger-clients-core", "[" + version + "]", "") +
+      sdkDependency("io.dagger", "dagger-java-annotation-processor", "[" + version + "]", "provided") +
+      sdkDependency("org.clojure", "clojure", clojureVersion, "provided") +
+      "\n    </dependencies>"
     let projects = directory
       .withNewFile(
         "pom.xml",
         "<project><modelVersion>4.0.0</modelVersion><groupId>io.dagger</groupId><artifactId>libraries</artifactId>" +
           "<version>" + version + "</version><packaging>pom</packaging>" +
-          "<modules><module>dagger-java-sdk</module><module>dagger-clients-core</module><module>dagger-java-annotation-processor</module></modules></project>\n",
+          "<modules><module>dagger-java-sdk</module><module>dagger-clients-core</module><module>dagger-java-annotation-processor</module><module>dagger-clojure</module></modules></project>\n",
       )
       .withNewFile("dagger-java-sdk/pom.xml", pom("dagger-java-sdk", "Dagger Java SDK", "Call the Dagger API from Java: the session, the query builder and the module annotations.", version, sdkDependencies))
       .withDirectory("dagger-java-sdk/src/main/java", sdkSourceDir.directory("dagger-java-sdk/src/main/java"))
@@ -55,6 +61,9 @@ type Libraries {
         "dagger-java-annotation-processor/src/main/resources/META-INF/services/javax.annotation.processing.Processor",
         "io.dagger.annotation.processor.DaggerModuleAnnotationProcessor\n",
       )
+      .withNewFile("dagger-clojure/pom.xml", pom("dagger-clojure", "Dagger Clojure modules", "Write Dagger modules in Clojure: the generator of their entrypoint, and their dispatcher.", version, clojureDependencies))
+      .withDirectory("dagger-clojure/src/main/java", sdkSourceDir.directory("dagger-clojure/src/main/java"))
+      .withDirectory("dagger-clojure/src/main/resources", sdkSourceDir.directory("dagger-clojure/src/main/clojure"))
     # The processor's service file reaches target/classes before javac runs,
     # so javac would load the processor before compiling it: the build passes
     # proc=none.
@@ -69,14 +78,16 @@ type Libraries {
         "org.apache.maven.plugins:maven-javadoc-plugin:3.11.2:jar",
         "-Dmaven.compiler.proc=none", "-Ddoclint=none", "--no-transfer-progress",
       ])
-      .withExec(["sh", "-ec", "for a in dagger-java-sdk dagger-clients-core dagger-java-annotation-processor; do d=/dist/io/dagger/$a/$1; mkdir -p $d; cp $a/pom.xml $d/$a-$1.pom; cp $a/target/$a-$1.jar $a/target/$a-$1-sources.jar $a/target/$a-$1-javadoc.jar $d/; done", "-", version])
+      .withExec(["sh", "-ec", "for a in dagger-java-sdk dagger-clients-core dagger-java-annotation-processor dagger-clojure; do d=/dist/io/dagger/$a/$1; mkdir -p $d; cp $a/pom.xml $d/$a-$1.pom; cp $a/target/$a-$1.jar $a/target/$a-$1-sources.jar $a/target/$a-$1-javadoc.jar $d/; done", "-", version])
       .directory("/dist")
   }
 
   """
   Compile a class against each library alone, resolved from dist in a Maven
   repository that holds nothing else of Dagger. The processor's consumer is a
-  module class that names the entrypoint the processor generates.
+  module class that names the entrypoint the processor generates. The Clojure
+  front end ships sources, which javac does not load: its consumer loads them
+  with clojure.main and generates a namespace's entrypoint.
   """
   pub check(dist: Directory!): Void {
     let version = (dist.directory("io/dagger/dagger-clients-core").entries[0] ?? "").trimSuffix("/")
@@ -93,6 +104,39 @@ type Libraries {
         "  Class<?> entrypoint = io.dagger.gen.entrypoint.Entrypoint.class;\n" +
         "}\n",
     )
+    clojureConsumer(dist, version)
+    null
+  }
+
+  """
+  The Clojure release the front end is built and checked against: modules
+  bring their own.
+  """
+  let clojureVersion: String! = "1.12.8"
+
+  let clojureConsumer(dist: Directory!, version: String!): Void {
+    mvn
+      .withoutEntrypoint
+      .withDirectory("/dist", dist)
+      .withNewFile(
+        "/check/pom.xml",
+        "<project><modelVersion>4.0.0</modelVersion><groupId>check</groupId><artifactId>check</artifactId><version>0</version>" +
+          "<repositories><repository><id>dist</id><url>file:///dist</url></repository></repositories><dependencies>" +
+          "<dependency><groupId>io.dagger</groupId><artifactId>dagger-clojure</artifactId><version>" + version + "</version></dependency>" +
+          "<dependency><groupId>io.dagger</groupId><artifactId>dagger-java-annotation-processor</artifactId><version>" + version + "</version></dependency>" +
+          "<dependency><groupId>org.clojure</groupId><artifactId>clojure</artifactId><version>" + clojureVersion + "</version></dependency>" +
+          "</dependencies></project>\n",
+      )
+      .withNewFile("/check/check/core.clj", "(ns check.core)\n(defrecord Check [])\n(defn greeting {:dagger/function Check} ^String [_] \"hello\")\n")
+      .withWorkdir("/check")
+      .withEnvVariable("_DAGGER_JAVA_SDK_MODULE_NAME", "check")
+      .withExec(["mvn", "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath", "-Dmdep.outputFile=/tmp/classpath", "-Dmaven.repo.local=/m2", "--no-transfer-progress"])
+      .withExec([
+        "sh", "-ec",
+        "java -cp \"$(cat /tmp/classpath):.\" clojure.main -e \"(require 'io.dagger.clojure.dispatch)\" -m io.dagger.clojure.generate check.core main.dang\n" +
+          "grep -q 'function(\"greeting\", typeDef.withKind(TypeDefKind.STRING_KIND))' main.dang",
+      ])
+      .sync
     null
   }
 
