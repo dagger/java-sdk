@@ -336,14 +336,17 @@ type Mod {
 
   """
   The Java entrypoint the processor generated: kapt's output for a Kotlin
-  module, javac's otherwise.
+  module, javac's otherwise, and none for a module javac compiles nothing of,
+  such as a Clojure module without clients.
   """
   let generatedEntrypoint(processedModule: Container!): Directory! {
-    let sources = processedModule.directory("/module/target/generated-sources")
-    if (sources.exists("kapt/compile")) {
-      sources.directory("kapt/compile")
+    let target = processedModule.directory("/module/target")
+    if (target.exists("generated-sources/kapt/compile")) {
+      target.directory("generated-sources/kapt/compile")
+    } else if (target.exists("generated-sources/annotations")) {
+      target.directory("generated-sources/annotations")
     } else {
-      sources.directory("annotations")
+      directory
     }
   }
 
