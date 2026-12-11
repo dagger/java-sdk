@@ -172,10 +172,11 @@ type StandaloneChecks {
   """
   The libraries a release and a snapshot publish: each artifact's four files
   and nothing else, poms with what Maven Central requires, core requiring the
-  library and the processor requiring core, each at exactly its version,
-  Version in the library without -SNAPSHOT, no class in both the library and
-  core jars, and the processor jar holding only processor classes and its
-  service file. Each library then compiles a class on its own.
+  library and the processor and the Clojure front end requiring core, each at
+  exactly its version, Version in the library without -SNAPSHOT, no class in
+  both the library and core jars, the processor jar holding only processor
+  classes and its service file, and the Clojure front end's jar no client
+  class. Each library is then used on its own.
   """
   pub librariesDistCheck: Void @check {
     librariesDist("1.0.0-beta.1")
@@ -188,7 +189,7 @@ type StandaloneChecks {
       .asModuleSource
       .clientSchemaIntrospectionJSON
     let dist = javaSdk.libraries.dist(release, schema)
-    let artifacts = ["dagger-clients-core", "dagger-java-annotation-processor", "dagger-java-sdk"]
+    let artifacts = ["dagger-clients-core", "dagger-clojure", "dagger-java-annotation-processor", "dagger-java-sdk"]
     let want = artifacts.reduce([] :: [String!]!) { files, a =>
       let base = "io/dagger/" + a + "/" + release + "/" + a + "-" + release
       files + [base + "-javadoc.jar", base + "-sources.jar", base + ".jar", base + ".pom"]
@@ -205,6 +206,8 @@ type StandaloneChecks {
     assert(corePom.contains("<version>[" + release + "]</version>"), "dagger-clients-core does not require dagger-java-sdk " + release + " exactly:\n" + corePom)
     let processorPom = dist.file("io/dagger/dagger-java-annotation-processor/" + release + "/dagger-java-annotation-processor-" + release + ".pom").contents
     assert(processorPom.contains("<version>[" + release + "]</version>"), "dagger-java-annotation-processor does not require dagger-clients-core " + release + " exactly:\n" + processorPom)
+    let clojurePom = dist.file("io/dagger/dagger-clojure/" + release + "/dagger-clojure-" + release + ".pom").contents
+    assert(clojurePom.contains("<version>[" + release + "]</version>"), "dagger-clojure does not require dagger-clients-core " + release + " exactly:\n" + clojurePom)
     let script = "set -e\n" +
       "jar tf dagger-java-sdk/$1/dagger-java-sdk-$1.jar | grep '[.]class$' | sort > /tmp/library\n" +
       "jar tf dagger-clients-core/$1/dagger-clients-core-$1.jar | grep '[.]class$' | sort > /tmp/core\n" +
@@ -214,6 +217,7 @@ type StandaloneChecks {
       "grep -qx META-INF/services/javax.annotation.processing.Processor /tmp/processor || echo 'the processor jar has no service file'\n" +
       "grep -v '^io/dagger/client/modules/core/' /tmp/core | sed 's/^/outside core in the core jar: /' || true\n" +
       "grep '^io/dagger/client/modules/' /tmp/library | sed 's/^/core in the library jar: /' || true\n" +
+      "jar tf dagger-clojure/$1/dagger-clojure-$1.jar | grep '^io/dagger/client/' | sed 's/^/a client class in the dagger-clojure jar: /' || true\n" +
       "unzip -p dagger-java-sdk/$1/dagger-java-sdk-$1.jar io/dagger/client/Version.class | grep -aq \"v$2\" || echo 'Version is not v'$2\n" +
       "unzip -p dagger-java-sdk/$1/dagger-java-sdk-$1.jar io/dagger/client/Version.class | grep -aq SNAPSHOT && echo 'Version names a SNAPSHOT' || true\n"
     let found = container

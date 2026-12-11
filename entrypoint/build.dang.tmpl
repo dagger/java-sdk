@@ -41,9 +41,13 @@ type JavaModuleBuild {
     let packaged = named
       .withoutDirectory("src/generated/java")
       .withExec(["mvn", "package", "-Ddagger.proc=full"] + mavenFlags)
+    # Git keeps no empty directory, such as the src/generated/java of a module
+    # with no Java entrypoint.
+    let source = module.directory(".")
+    let committedJava = if (source.exists("src/generated/java")) { source.directory("src/generated/java") } else { directory }
     refuseStale(
       packaged
-        .withDirectory("/tmp/committed/java", module.directory("src/generated/java"))
+        .withDirectory("/tmp/committed/java", committedJava)
         .withExec(["sh", "-c", staleScript])
         .stdout,
       "the module's code no longer generates these committed files",
@@ -79,6 +83,7 @@ type JavaModuleBuild {
     [
       "generated=target/generated-sources/annotations",
       "test -d target/generated-sources/kapt/compile && generated=target/generated-sources/kapt/compile",
+      "mkdir -p $generated",
       "diff -r /tmp/committed/java $generated >/dev/null || echo src/generated/java",
       "cmp -s src/generated/dang/entrypoint/main.dang target/classes/dagger/entrypoint/main.dang || echo src/generated/dang/entrypoint/main.dang",
     ].join("\n")

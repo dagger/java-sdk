@@ -14,6 +14,7 @@
         <module>dagger-java-sdk</module>
         <module>dagger-java-samples</module>
         <module>dagger-java-annotation-processor</module>
+        <module>dagger-clojure</module>
     </modules>
 
     <dependencyManagement>
