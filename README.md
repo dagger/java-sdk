@@ -80,7 +80,7 @@ dagger module init java --name my-module --template empty
 
 `--template` picks a starter under `templates/`: `default` (a small working
 module), `empty` (a bare object class), `kotlin` (a module in
-[Kotlin](#kotlin)), or `legacy`.
+[Kotlin](#kotlin)), `clojure` (a module in [Clojure](#clojure)), or `legacy`.
 
 Because everything is committed and the pom defaults `dagger.proc=none`, a
 plain `mvn package` runs no annotation processor: it compiles the committed
@@ -466,9 +466,53 @@ Kotlin features the SDK does not support:
 The template targets the latest Kotlin release when this SDK is released: its
 `pom.xml` names the version in `kotlin.version`.
 
+## Clojure
+
+```sh
+dagger module init java --name my-module --template clojure
+```
+
+The `clojure` template writes the `default` template's module in Clojure,
+built by Maven. Its `pom.xml` names the module's namespace in
+`dagger.clojure.namespace`, and the `dagger-sdk` profile then adds the
+`io.dagger:dagger-clojure` library, which reads the namespace at
+`dagger generate` and runs its functions. The jar holds the namespace's
+sources: nothing is compiled ahead of time.
+
+The namespace declares the module with metadata:
+
+- The module object is a `defrecord`. Its fields hold the object's state
+  between calls; they are not schema fields. Each field needs a type hint of a
+  type below, other than `^Void`.
+- The constructor is one `defn` with `{:dagger/constructor R}`, where `R` is the
+  record, and returns an `R`.
+- Each function is a `defn` with `{:dagger/function R}`. Its first parameter is
+  the record, which may be destructured.
+- The namespace docstring describes the module, a function's docstring the
+  function, and `:doc` a parameter.
+- A type hint on each parameter, and on the arglist for the result: `^String`,
+  `^Long` for `Int`, `^Double` for `Float`, `^Boolean`, `^Void` for no result,
+  a client class such as `^Container`, or the record. A list is
+  `^{:dagger/type [String]}`, whose element takes any of these types but
+  `Void` and the record.
+- `:dagger/optional true` makes an argument optional, and the function gets
+  `nil` when the caller omits it. `:dagger/default` gives a string, number or
+  boolean default. `:dagger/check true` makes a function a check.
+- Names in kebab case become camel case: `base-image-address` is the
+  `--base-image-address` flag.
+
+Generation refuses what this first version does not support, and names the
+var: enums, nested lists, lists of the record, other records, primitive hints
+and `^Integer`, multi-arity and variadic functions, and destructuring outside
+the receiver. A module named after a class the namespace refers to fails at
+`dagger generate` with `already refers to`: a `java.lang` class, such as
+`system`, `math`, `thread`, `process` or `runtime`, or a class the template
+imports, `container`, `directory` or `workspace`. The template builds with
+Maven only.
+
 ## Libraries on Maven Central
 
-A Dagger engine release publishes three libraries, built by `libraries.dist` of
+A Dagger engine release publishes these libraries, built by `libraries.dist` of
 this module, at the release's version without the `v`:
 
 - `io.dagger:dagger-java-sdk`, the SDK library: `io.dagger.client`, its
@@ -479,6 +523,9 @@ this module, at the release's version without the `v`:
   generates a module's entrypoints, which requires `dagger-clients-core` at
   exactly the same version. Only a Dagger module's build needs it: the
   `dagger-sdk` profile of a module adds it with the `provided` scope.
+- `io.dagger:dagger-clojure`, the front end of a [Clojure](#clojure) module,
+  which requires `dagger-clients-core` at exactly the same version. The
+  `dagger-sdk` profile adds it to a Clojure module.
 
 A program that calls only the core API depends on `dagger-clients-core`:
 
