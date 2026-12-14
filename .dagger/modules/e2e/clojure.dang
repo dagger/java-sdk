@@ -1,0 +1,152 @@
+"""
+Checks of a Clojure module on the Dang entrypoint, driven through the CLI of
+the engine that runs them. No release publishes io.dagger:dagger-clojure yet,
+so the module is a committed fixture, built against the libraries of this
+checkout.
+"""
+type ClojureChecks {
+  let appName: String! = "clojure-app"
+  let appPath: String! = ".dagger/modules/e2e/out/clojure-app"
+  let fixturePath: String! = ".dagger/modules/e2e/fixtures/clojure"
+  let clientDepPath: String! = ".dagger/modules/e2e/fixtures/clients/dep"
+  let sourcePath: String! = "src/main/clojure/io/dagger/modules/clojureapp/core.clj"
+  let playgroundRoot: String! = "/work"
+
+  # The Clojure names in clientSource are derived from appName by hand.
+  let clientSource: String! = "(ns io.dagger.modules.clojureapp.core\n" +
+    "  (:import (io.dagger.client.modules.clientdep ClientDep)))\n\n" +
+    "(defrecord ClojureApp [])\n\n" +
+    "(defn relay\n  {:dagger/function ClojureApp}\n  ^String [_]\n  (.greeting (ClientDep/clientDep)))\n"
+
+  let assert(condition: Boolean!, message: String!): Void {
+    if (condition == false) { raise message }
+    null
+  }
+
+  """
+  The module of the fixture, with its source in place of the fixture's own,
+  generated with clients against the libraries built from this checkout. The
+  libraries sit in libs/, a Maven repository of the module's own, at a version
+  named after the digest of what they are built from. Maven uses a snapshot it
+  downloaded once without asking libs/ again, and the module builds share
+  their Maven cache, so libraries built from other sources must not share the
+  version.
+  """
+  let generated(ws: Workspace!, source: String!, clients: [ModuleSource!]!): Directory! {
+    let schema = directory
+      .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
+      .asModuleSource
+      .clientSchemaIntrospectionJSON
+    let built = directory
+      .withDirectory("checkout", ws.directory("/", exclude: [".git", "**/target/**"]))
+      .withFile("schema.json", schema)
+    let librariesVersion = javaSdk.librariesVersion + ".clojure." + built.digest.trimPrefix("sha256:") + "-SNAPSHOT"
+    let withSource = ws
+      .withDirectory("/" + appPath, ws.directory("/" + fixturePath).withNewFile(sourcePath, source))
+      .withDirectory("/" + appPath + "/libs", javaSdk.libraries.dist(librariesVersion, schema))
+    javaSdk(targetVersion: librariesVersion)
+      .generateScope(withSource.withWorkdir(appPath), isModule: true, name: appName, clients: clients)
+      .directory("/" + appPath)
+  }
+
+  let fixture(ws: Workspace!): Directory! {
+    generated(ws, ws.file("/" + fixturePath + "/" + sourcePath).contents, [])
+  }
+
+  """
+  A container with the CLI of the engine's release, and a git workspace that
+  holds root.
+  """
+  let playground(root: Directory!): Container! {
+    container
+      .from("registry.dagger.io/engine:" + (version.split("+")[0] ?? version))
+      .withoutEntrypoint
+      .withDirectory(playgroundRoot, root)
+      .withWorkdir(playgroundRoot)
+      .withExec(["git", "init", "--quiet"])
+  }
+
+  let cli(ctr: Container!, args: [String!]!): Container! {
+    ctr.withExec(["dagger"] + args, experimentalPrivilegedNesting: true, expect: ReturnType.ANY)
+  }
+
+  """
+  Call a function of the module at path and compare what it prints.
+  """
+  let assertCall(pg: Container!, path: String!, args: [String!]!, want: String!): Void {
+    let called = cli(pg, ["-m", path, "call"] + args)
+    let got = called.stdout.trimSpace
+    assert(
+      called.exitCode == 0 and got == want,
+      "dagger call " + args.join(" ") + ": want " + JSON.encode(want) + ", got " + JSON.encode(got) +
+        " (exit code " + JSON.encode(called.exitCode) + ")\n" + called.stderr,
+    )
+  }
+
+  """
+  The fixture's module lists its docstrings as descriptions, and its calls
+  take an optional argument, Long, Double and Boolean arguments with their
+  defaults, a Directory, and lists of strings and of directories; return the
+  record, whose state, a list included, a function then reads, and a list;
+  report an ex-info's message; and run a check under dagger check.
+  """
+  pub fixtureCheck(ws: Workspace!): Void @check {
+    let pg = playground(directory.withDirectory("app", fixture(ws)))
+    let listed = cli(pg, ["-m", "app", "functions"])
+    assert(
+      listed.exitCode == 0 and listed.stdout.contains("A greeting for someone.") and listed.stdout.contains("Repeats a word."),
+      "dagger functions did not list the docstrings of the module's functions:\n" + listed.stdout + listed.stderr,
+    )
+    assertCall(pg, "app", ["greet", "--name", "World"], "Hello, World!")
+    assertCall(pg, "app", ["greet", "--name", "World", "--greeting", "Hi"], "Hi, World!")
+    assertCall(pg, "app", ["repeat-word", "--word", "ha"], "ha ha")
+    assertCall(pg, "app", ["repeat-word", "--word", "ha", "--times", "2", "--scale", "1.5", "--shout=true"], "HA HA HA")
+    assertCall(pg, "app", ["greeting"], "Hello")
+    assertCall(pg, "app", ["with-greeting", "--greeting", "Hey", "greeting"], "Hey")
+    assertCall(pg, "app", ["entries", "--dir", "app/src/main"], "clojure/")
+    assertCall(pg, "app", ["all-entries", "--dirs", "app/src/main,app/src"], "clojure/\ngenerated/\nmain/")
+    assertCall(pg, "app", ["with-tags", "--tags", "a,b", "tags"], "a\nb")
+    let failed = cli(pg, ["-m", "app", "call", "fail"])
+    let said = failed.stdout + failed.stderr
+    assert(failed.exitCode != 0 and said.contains("the fixture failed on purpose"), "the ex-info's message did not reach the CLI:\n" + said)
+    let checked = cli(pg, ["-m", "app", "check", "passes"])
+    assert(checked.exitCode == 0 and checked.stderr.contains("1 passed"), "the check did not pass:\n" + checked.stdout + checked.stderr)
+    null
+  }
+
+  """
+  A namespace that imports the client of another module generates, builds and
+  calls it.
+  """
+  pub clientCheck(ws: Workspace!): Void @check {
+    let app = generated(ws, clientSource, [ws.moduleSource("/" + clientDepPath)])
+    let pg = playground(
+      directory
+        .withDirectory(appPath, app)
+        .withDirectory(clientDepPath, ws.directory("/" + clientDepPath)),
+    )
+    assertCall(pg, appPath, ["relay"], "hello from the client dependency")
+    null
+  }
+
+  """
+  A call refuses a module whose docstring changed without dagger generate,
+  because main.dang holds it, and runs a changed body.
+  """
+  pub staleCheck(ws: Workspace!): Void @check {
+    let app = fixture(ws)
+    let source = app.file(sourcePath).contents
+    let redocumented = cli(
+      playground(directory.withDirectory("app", app.withNewFile(sourcePath, source.replace("A greeting for someone.", "Greets someone.")))),
+      ["-m", "app", "call", "greet", "--name", "World"],
+    )
+    let said = redocumented.stdout + redocumented.stderr
+    assert(
+      redocumented.exitCode != 0 and said.contains("the module's code no longer generates these committed files: src/generated/dang/entrypoint/main.dang."),
+      "a call ran with a docstring changed and no generation:\n" + said,
+    )
+    let reworded = playground(directory.withDirectory("app", app.withNewFile(sourcePath, source.replace("name \"!\")", "name \"?\")"))))
+    assertCall(reworded, "app", ["greet", "--name", "World"], "Hello, World?")
+    null
+  }
+}

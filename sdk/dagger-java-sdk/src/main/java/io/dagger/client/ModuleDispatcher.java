@@ -75,8 +75,8 @@ public final class ModuleDispatcher {
 
   /**
    * The packages of frames a short stack trace leaves out: the JDK's, the SDK's, the generated
-   * entrypoint's and clients', and those of the libraries the SDK runs on. What remains is the
-   * module's own code.
+   * entrypoint's and clients', those of the libraries the SDK runs on, and Clojure's and its
+   * front end's. What remains is the module's own code.
    */
   static final List<String> FRAMEWORK_PACKAGES =
       List.of(
@@ -93,7 +93,9 @@ public final class ModuleDispatcher {
           "org.eclipse.parsson.",
           "org.eclipse.yasson.",
           "io.opentelemetry.",
-          "org.slf4j.");
+          "org.slf4j.",
+          "clojure.",
+          "io.dagger.clojure.");
 
   /** Where the engine keeps a collection's base in the object's state, outside its schema. */
   static final String COLLECTION_BASE_FIELD = "__daggerCollectionBase";
