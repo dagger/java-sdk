@@ -4,24 +4,17 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>io.dagger.modules.clojureapp</groupId>
-    <artifactId>clojure-app</artifactId>
+    <groupId>io.dagger.modules.daggermoduleplaceholder</groupId>
+    <artifactId>dagger-module-placeholder</artifactId>
     <version>1.0-SNAPSHOT</version>
-    <name>clojure-app</name>
+    <name>dagger-module-placeholder</name>
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <clojure.version>1.12.8</clojure.version>
-        <dagger.clojure.namespace>io.dagger.modules.clojureapp.core</dagger.clojure.namespace>
+        <dagger.clojure.namespace>io.dagger.modules.daggermoduleplaceholder.core</dagger.clojure.namespace>
     </properties>
-
-    <repositories>
-        <repository>
-            <id>e2e-libraries</id>
-            <url>file://${project.basedir}/libs</url>
-        </repository>
-    </repositories>
 
     <!--
     The Dagger Java SDK library, the engine's core API and the annotation
