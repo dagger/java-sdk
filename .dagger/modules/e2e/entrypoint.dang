@@ -328,7 +328,7 @@ type EntrypointChecks {
       "v1.0.0-dev-abc",
       "latest",
       "1.0.0 -SNAPSHOT",
-      "1.0.0-beta.32-SNAPSHOT-x",
+      "1.0.0-beta.33-SNAPSHOT-x",
       "<1.0.0-SNAPSHOT",
     ].each { pin =>
       let refused = javaSdk(targetVersion: pin).generateScope(scope, isModule: true, name: appName, clients: [])
