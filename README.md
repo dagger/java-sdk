@@ -24,7 +24,7 @@ module**. The module builds with a plain
 > [`github.com/dagger/sdk-helpers`](https://github.com/dagger/sdk-helpers), the
 > manifest builder that
 > [dagger/dagger#13992](https://github.com/dagger/dagger/pull/13992) moved out of
-> the engine, pinned at its `v1.0.13` tag.
+> the engine, pinned at its `v1.0.15` tag.
 
 ## Install
 
