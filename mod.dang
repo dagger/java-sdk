@@ -95,7 +95,7 @@ type Mod {
   (dagger/go-sdk#73, dagger/go-sdk#78, dagger/go-sdk#79).
   """
   let inWorkspace(client: ModuleSource!): Boolean! {
-    let commit = ws.git.head.commitSha rescue { err: Error => "" }
+    let commit = ws.git.head.commitSha rescue { err: Error! => "" }
     if (client.cloneRef == "" or client.pin == "" or client.pin != commit) {
       false
     } else {
@@ -208,11 +208,11 @@ type Mod {
       return stripped
     }
     if (stripped.contains("</profiles>")) {
-      stripped.replaceMatches(Regexp("(?s)^(.*)(\n[ \t]*</profiles>)"), "${1}" + profile + "${2}")
+      stripped.replaceMatches(Regexp("(?s)^(.*)(\n[ \t]*</profiles>)"), "\${1}" + profile + "\${2}")
     } else if (stripped.contains("</project>")) {
       stripped.replaceMatches(
         Regexp("(?s)^(.*)(\n[ \t]*</project>)"),
-        "${1}\n\n    <profiles>" + profile + "\n    </profiles>${2}",
+        "\${1}\n\n    <profiles>" + profile + "\n    </profiles>\${2}",
       )
     } else {
       raise "pom.xml has no </project>: it cannot hold the " + marker + " profile"

@@ -16,7 +16,7 @@ module**. The module builds with a plain
 > without building the module, and builds the jar only to call a function.
 
 > [!IMPORTANT]
-> This SDK needs an engine `v1.0.0-beta.26` or later. On an older engine,
+> This SDK needs an engine `v1.0.0` or later. On an older engine,
 > `dagger module init` and `dagger generate` stop before they write anything,
 > with a message that names the floor and the engine's version.
 >
@@ -180,9 +180,8 @@ The `targetVersion` scope setting picks that release and the version of the
 
 - Unset, the scope targets `v1.0.0` and builds against the
   `1.0.0` libraries from Maven Central.
-- A release from `v1.0.0-beta.26` to `v1.0.0`, with or without the
-  `v`, is the release the module targets and the version of the libraries,
-  from Maven Central.
+- `v1.0.0`, with or without the `v`, is the release the module targets and
+  the version of the libraries, from Maven Central.
 - A version with `-SNAPSHOT`, such as `1.0.1-SNAPSHOT`, is the version
   of the libraries as is, at any version. The `dagger-sdk` profile adds the
   snapshot repository for it. The module still targets `v1.0.0`,
@@ -575,7 +574,7 @@ dagger check
 On the engine the CLI runs on, this runs the SDK library's unit tests
 (`packager:unit-tests`), the staleness checks of the prebuilt assets and the
 templates, and the e2e checks of `.dagger/modules/e2e`. They are not run on an
-engine at the floor, `v1.0.0-beta.26`.
+engine at the floor, `v1.0.0`.
 
 The e2e checks drive the CLI of the engine that runs them. Most CLI calls share
 the check's session. `entrypoint:cache-policy-sessions-check`,

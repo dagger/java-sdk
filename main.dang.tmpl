@@ -233,7 +233,7 @@ type JavaSdk {
     let refs = clients.map { client => client.asString }
     let entries = manifest.field(["dependencies"]).contents :: String!
     # dagger.json also accepts a dependency as a bare source string.
-    let bare = ((JSON.decode(entries) :: [String!]!).length >= 0) rescue { err: Error => false }
+    let bare = ((JSON.decode(entries) :: [String!]!).length >= 0) rescue { err: Error! => false }
     if (bare) {
       return (JSON.decode(entries) :: [String!]!).filter { source => refs.contains(source) == false }
     }
@@ -321,7 +321,7 @@ type JavaSdk {
   """
   The first engine release this SDK runs on.
   """
-  let engineFloor: String! = "v1.0.0-beta.26"
+  let engineFloor: String! = "v1.0.0"
 
   """
   Why this SDK refuses an engine of the given version, or the empty string when
