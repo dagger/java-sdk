@@ -47,7 +47,7 @@ type ClojureChecks {
   """
   let generated(ws: Workspace!, source: String!, clients: [ModuleSource!]!): Directory! {
     let schema = directory
-      .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
+      .withNewFile("dagger-module.toml", "name = \"core-schema\"\nengineVersion = \"" + (version.split("+")[0] ?? version) + "\"\n")
       .asModuleSource
       .withEngineVersion(javaSdk.clientVersion)
       .clientSchemaIntrospectionJson

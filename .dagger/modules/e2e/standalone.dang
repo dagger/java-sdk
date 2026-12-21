@@ -185,7 +185,7 @@ type StandaloneChecks {
 
   let librariesDist(release: String!): Void {
     let schema = directory
-      .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
+      .withNewFile("dagger-module.toml", "name = \"core-schema\"\nengineVersion = \"" + (version.split("+")[0] ?? version) + "\"\n")
       .asModuleSource
       .clientSchemaIntrospectionJson
     let dist = javaSdk.libraries.dist(release, schema)
