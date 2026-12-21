@@ -318,17 +318,17 @@ type EntrypointChecks {
       assert(pinned.clientVersion == release, "targetVersion " + JSON.encode(setting) + " targets " + pinned.clientVersion)
       assert(pinned.librariesVersion == release.trimPrefix("v"), "targetVersion " + JSON.encode(setting) + " builds against " + pinned.librariesVersion)
     }
-    let snapshot = javaSdk(targetVersion: "1.0.0-beta.99-SNAPSHOT")
+    let snapshot = javaSdk(targetVersion: "1.0.1-SNAPSHOT")
     assert(snapshot.clientVersion == target, "a -SNAPSHOT targets " + snapshot.clientVersion)
-    assert(snapshot.librariesVersion == "1.0.0-beta.99-SNAPSHOT", "a -SNAPSHOT builds against " + snapshot.librariesVersion)
+    assert(snapshot.librariesVersion == "1.0.1-SNAPSHOT", "a -SNAPSHOT builds against " + snapshot.librariesVersion)
     let scope = ws.withWorkdir(appPath)
     [
       "v1.0.0-beta.20",
-      "v1.0.0-beta.99",
+      "v1.0.1",
       "v1.0.0-dev-abc",
       "latest",
       "1.0.0 -SNAPSHOT",
-      "1.0.0-beta.34-SNAPSHOT-x",
+      "1.0.0-SNAPSHOT-x",
       "<1.0.0-SNAPSHOT",
     ].each { pin =>
       let refused = javaSdk(targetVersion: pin).generateScope(scope, isModule: true, name: appName, clients: [])
