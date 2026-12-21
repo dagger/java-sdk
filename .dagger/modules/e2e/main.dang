@@ -292,13 +292,13 @@ type E2e {
 
     let refused = javaSdk(dangEntrypoint: false)
       .generateScope(migrated, isModule: true, name: newModuleName, clients: [])
-      .cwd rescue { err: Error => err.message }
+      .cwd rescue { err: Error! => err.message }
     assertContains(refused, "dangEntrypoint = false is refused", "dangEntrypoint = false was not refused: " + refused)
 
     let included = onRuntime.withNewFile(manifestPath, runtimeManifest(newModuleName).replace("[runtime]", "include = [\"../shared\"]\n\n[runtime]"))
     let withInclude = javaSdk
       .generateScope(included, isModule: true, name: newModuleName, clients: [])
-      .cwd rescue { err: Error => err.message }
+      .cwd rescue { err: Error! => err.message }
     assertContains(withInclude, "cannot carry (include)", "an include the entrypoint manifest drops was not refused: " + withInclude)
 
     null
@@ -423,7 +423,7 @@ type E2e {
 
     let refused = javaSdk
       .generateScope(scaffolded, isModule: true, name: clientAppName, clients: [])
-      .cwd rescue { err: Error => err.message }
+      .cwd rescue { err: Error! => err.message }
     assertContains(
       refused,
       "dagger-module.toml depends on client-dep, which the scope has no client for",
@@ -552,7 +552,7 @@ type E2e {
     let withDag = generated.withNewFile("/" + newModulePath + "/" + newModuleSourcePath, dagSource)
     let refused = javaSdk
       .generateScope(withDag, isModule: true, name: newModuleName, clients: [])
-      .cwd rescue { err: Error => "refused: " + err.message }
+      .cwd rescue { err: Error! => "refused: " + err.message }
     assert(refused.hasPrefix("refused: "), "generation accepted module code written against dag()")
 
     let built = mavenCompile(withDag.directory("/" + newModulePath))
@@ -615,7 +615,7 @@ type E2e {
       let said = javaSdk
         .generateScope(ws.withWorkdir(newModulePath), isModule: true, name: newModuleName, clients: [])
         .cwd rescue {
-          err: Error => err.message
+          err: Error! => err.message
         }
       assert(said.contains(refusal), "generation on engine " + version + ", which the SDK refuses, said: " + said)
     }

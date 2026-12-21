@@ -305,7 +305,7 @@ type Mod {
   """
   let projectCoreSchema: File! {
     directory
-      .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
+      .withNewFile("dagger-module.toml", "name = \"core-schema\"\nengineVersion = \"" + engineVersion + "\"\n")
       .asModuleSource
       .withEngineVersion(engineVersion)
       .clientSchemaIntrospectionJson

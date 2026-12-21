@@ -47,17 +47,17 @@ type ClojureChecks {
   """
   let generated(ws: Workspace!, source: String!, clients: [ModuleSource!]!): Directory! {
     let schema = directory
-      .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
+      .withNewFile("dagger-module.toml", "name = \"core-schema\"\nengineVersion = \"" + (version.split("+")[0] ?? version) + "\"\n")
       .asModuleSource
       .withEngineVersion(javaSdk.clientVersion)
-      .clientSchemaIntrospectionJSON
+      .clientSchemaIntrospectionJson
     let built = directory
       .withDirectory("checkout", ws.directory("/", exclude: [".git", "**/target/**"]))
       .withFile("schema.json", schema)
     let librariesVersion = javaSdk.librariesVersion + ".clojure." + built.digest.trimPrefix("sha256:") + "-SNAPSHOT"
     let pom = rendered(ws, "pom.xml").replace(
       "    <dependencyManagement>",
-      "    <repositories>\n        <repository>\n            <id>e2e-libraries</id>\n            <url>file://${project.basedir}/libs</url>\n        </repository>\n    </repositories>\n\n    <dependencyManagement>",
+      "    <repositories>\n        <repository>\n            <id>e2e-libraries</id>\n            <url>file://\${project.basedir}/libs</url>\n        </repository>\n    </repositories>\n\n    <dependencyManagement>",
     )
     let withSource = ws
       .withDirectory("/" + appPath, ws.directory("/" + fixturePath).withNewFile("pom.xml", pom).withNewFile(sourcePath, source))

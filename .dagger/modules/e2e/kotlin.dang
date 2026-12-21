@@ -29,13 +29,13 @@ type KotlinChecks {
   let fixture(ws: Workspace!): Workspace! {
     let librariesVersion = javaSdk.librariesVersion + ".kotlin-SNAPSHOT"
     let schema = directory
-      .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
+      .withNewFile("dagger-module.toml", "name = \"core-schema\"\nengineVersion = \"" + (version.split("+")[0] ?? version) + "\"\n")
       .asModuleSource
-      .clientSchemaIntrospectionJSON
+      .clientSchemaIntrospectionJson
     let scaffolded = generated(ws)
     let pom = scaffolded.file("/" + appPath + "/pom.xml").contents.replace(
       "    <dependencyManagement>",
-      "    <repositories>\n        <repository>\n            <id>e2e-libraries</id>\n            <url>file://${project.basedir}/libs</url>\n        </repository>\n    </repositories>\n\n    <dependencyManagement>",
+      "    <repositories>\n        <repository>\n            <id>e2e-libraries</id>\n            <url>file://\${project.basedir}/libs</url>\n        </repository>\n    </repositories>\n\n    <dependencyManagement>",
     )
     let withSource = scaffolded
       .withDirectory("/" + appPath, ws.directory("/" + fixturePath))

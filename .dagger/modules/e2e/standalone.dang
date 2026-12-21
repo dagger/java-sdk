@@ -75,7 +75,7 @@ type StandaloneChecks {
     let bare = ws.withNewDirectory("/" + moduleAppPath, directory).withWorkdir(moduleAppPath)
     let refused = javaSdk
       .generateScope(bare, isModule: false, name: "", clients: [ws.moduleSource("/" + clientDepPath)])
-      .cwd rescue { err: Error => err.message }
+      .cwd rescue { err: Error! => err.message }
     assert(refused.contains("has no pom.xml"), "a scope without a pom.xml was not refused: " + refused)
 
     let untouched = javaSdk
@@ -185,9 +185,9 @@ type StandaloneChecks {
 
   let librariesDist(release: String!): Void {
     let schema = directory
-      .withNewFile("dagger-module.toml", "name = \"core-schema\"\n")
+      .withNewFile("dagger-module.toml", "name = \"core-schema\"\nengineVersion = \"" + (version.split("+")[0] ?? version) + "\"\n")
       .asModuleSource
-      .clientSchemaIntrospectionJSON
+      .clientSchemaIntrospectionJson
     let dist = javaSdk.libraries.dist(release, schema)
     let artifacts = ["dagger-clients-core", "dagger-clojure", "dagger-java-annotation-processor", "dagger-java-sdk"]
     let want = artifacts.reduce([] :: [String!]!) { files, a =>
