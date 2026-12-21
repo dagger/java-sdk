@@ -30,7 +30,7 @@ type JavaSdk {
   """
   The engine release a scope targets, from the first release this SDK runs on
   to the release it generates for, which is the default. A -SNAPSHOT version,
-  such as 1.0.0-beta.34-SNAPSHOT, builds against the libraries dagger/dagger
+  such as 1.0.0-beta.35-SNAPSHOT, builds against the libraries dagger/dagger
   main publishes, at any version.
   """
   targetVersion: String! = ""
@@ -281,7 +281,7 @@ type JavaSdk {
   The engine release a module on the entrypoint is staged at, so its bindings
   are generated from the API view its entrypoint imports.
   """
-  let entrypointTarget: String! = "v1.0.0-beta.33"
+  let entrypointTarget: String! = "v1.0.0-beta.34"
 
   """
   The engine release a module on the entrypoint targets: the targetVersion
