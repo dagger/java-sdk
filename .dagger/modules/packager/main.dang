@@ -81,10 +81,10 @@ type Packager {
     # schema is taken from a dependency-free module: the SDK reactor must compile
     # against plain core types, the way a freshly generated Java module does.
     let templates = ws.moduleSource("/.dagger/modules/templates")
-    let introspectionJSON = templates.introspectionSchemaJSON
+    let introspectionJSON = templates.introspectionSchemaJson
     # The same module at the engine's own version, whose schema spells names by
     # the current rules (asJson, PER_SESSION): the SDK's tests run against it too.
-    let latestJSON = templates.withEngineVersion(engineVersion).introspectionSchemaJSON
+    let latestJSON = templates.withEngineVersion(engineVersion).introspectionSchemaJson
     mvn
       .withoutEntrypoint
       .withMountedCache("/root/.m2", mavenRepo, sharing: CacheSharingMode.LOCKED)

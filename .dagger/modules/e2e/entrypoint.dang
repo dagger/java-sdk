@@ -281,7 +281,7 @@ type EntrypointChecks {
     assert(generated.file("/" + appPath + "/src/generated/sha256sums").contents.contains("dang/entrypoint/dang.toml"), "the generated sums do not list dang.toml")
     assert(regenerate(generated).changes(generated).isEmpty, "a second generation changed the module")
     let inherited = generated.withoutFile(configPath).withNewFile("/" + appPath + "/src/dang.toml", "dang = \"2.1\"\n\n[imports.Dagger]\ndagger = true\n")
-    assert((regenerate(inherited).cwd rescue { err: Error => err.message }) == generated.cwd, "a default dang.toml above the entrypoint was refused")
+    assert((regenerate(inherited).cwd rescue { err: Error! => err.message }) == generated.cwd, "a default dang.toml above the entrypoint was refused")
     [
       [configPath, "dang = \"2.0\"\n", "sets dang = \"2.0\""],
       [configPath, "[imports.Dagger]\npath = \"../dagger\"\n", "a path for the Dagger import"],
@@ -290,7 +290,7 @@ type EntrypointChecks {
       ["/" + appPath + "/src/dang.toml", "[imports.Dagger]\ndagger = \"v1.0.0-beta.20\"\n", "would hide"],
       ["/" + appPath + "/src/dang.toml", "dang = \"2.0\"\n", "would hide"],
     ].each { c =>
-      let refused = regenerate(generated.withoutFile(configPath).withNewFile(c[0] ?? "", c[1] ?? "")).cwd rescue { err: Error => err.message }
+      let refused = regenerate(generated.withoutFile(configPath).withNewFile(c[0] ?? "", c[1] ?? "")).cwd rescue { err: Error! => err.message }
       assert(refused.contains(c[2] ?? ""), "dang.toml " + JSON.encode(c[1] ?? "") + " was not refused: " + refused)
     }
     null
@@ -332,7 +332,7 @@ type EntrypointChecks {
       "<1.0.0-SNAPSHOT",
     ].each { pin =>
       let refused = javaSdk(targetVersion: pin).generateScope(scope, isModule: true, name: appName, clients: [])
-        .cwd rescue { err: Error => err.message }
+        .cwd rescue { err: Error! => err.message }
       assert(
         refused.contains(" is neither a release from " + floor + " to " + target + " nor a -SNAPSHOT version"),
         "targetVersion " + JSON.encode(pin) + " was not refused: " + refused,

@@ -22,3 +22,18 @@ check.skip = ["*"]
 [sdks.java]
 module = "java-sdk"
 
+[sdks.dang]
+module = "dagger-dang-sdk"
+
+[sdks.dang.scopes.".dagger/modules/e2e"]
+is-module = true
+name = "e2e"
+clients = ["."]
+
+[sdks.dang.scopes.".dagger/modules/packager"]
+is-module = true
+name = "packager"
+
+[sdks.dang.scopes.".dagger/modules/e2e/fixtures/clients/dep"]
+is-module = true
+name = "client-dep"

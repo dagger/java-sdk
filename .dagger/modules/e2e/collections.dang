@@ -196,7 +196,7 @@ type CollectionChecks {
 
     let refused = javaSdk
       .generateScope(ws.withDirectory("/" + appPath, broken).withWorkdir(appPath), isModule: true, name: appName, clients: [])
-      .cwd rescue { err: Error => "refused: " + err.message }
+      .cwd rescue { err: Error! => "refused: " + err.message }
     assert(refused.hasPrefix("refused: "), "generation accepted a collection whose get method lacks @Function")
 
     let built = container
