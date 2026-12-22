@@ -16,7 +16,7 @@ module**. The module builds with a plain
 > without building the module, and builds the jar only to call a function.
 
 > [!IMPORTANT]
-> This SDK needs an engine `v1.0.0-beta.26` or later. On an older engine,
+> This SDK needs an engine `v1.0.0` or later. On an older engine,
 > `dagger module init` and `dagger generate` stop before they write anything,
 > with a message that names the floor and the engine's version.
 >
@@ -167,7 +167,7 @@ first.
 
 ### The engine release a module targets
 
-A module on the entrypoint targets `v1.0.0-beta.34` by default: its bindings
+A module on the entrypoint targets `v1.0.0` by default: its bindings
 use the running engine's view of that release, its entrypoint sets
 `DAGGER_CLIENT_VERSION` on the process that runs a call, and generation writes
 `src/generated/dang/entrypoint/dang.toml` with `dang = "2.1"` and that release
@@ -178,14 +178,13 @@ comments, and refuses settings it would break. Those files are listed in
 The `targetVersion` scope setting picks that release and the version of the
 [published libraries](#libraries-on-maven-central) the scope builds against:
 
-- Unset, the scope targets `v1.0.0-beta.34` and builds against the
-  `1.0.0-beta.34` libraries from Maven Central.
-- A release from `v1.0.0-beta.26` to `v1.0.0-beta.34`, with or without the
-  `v`, is the release the module targets and the version of the libraries,
-  from Maven Central.
-- A version with `-SNAPSHOT`, such as `1.0.0-beta.35-SNAPSHOT`, is the version
+- Unset, the scope targets `v1.0.0` and builds against the
+  `1.0.0` libraries from Maven Central.
+- `v1.0.0`, with or without the `v`, is the release the module targets and
+  the version of the libraries, from Maven Central.
+- A version with `-SNAPSHOT`, such as `1.0.1-SNAPSHOT`, is the version
   of the libraries as is, at any version. The `dagger-sdk` profile adds the
-  snapshot repository for it. The module still targets `v1.0.0-beta.34`,
+  snapshot repository for it. The module still targets `v1.0.0`,
   because the engine that runs it may not know the release the snapshot leads
   to.
 - Any other value is refused.
@@ -195,7 +194,7 @@ dagger/dagger, set a `-SNAPSHOT` on the SDK module in `dagger.toml`:
 
 ```toml
 [modules.java-sdk.settings]
-targetVersion = "1.0.0-beta.35-SNAPSHOT"
+targetVersion = "1.0.1-SNAPSHOT"
 ```
 
 Then run `dagger generate` to rewrite each scope's `pom.xml`.
@@ -533,7 +532,7 @@ A program that calls only the core API depends on `dagger-clients-core`:
 <dependency>
     <groupId>io.dagger</groupId>
     <artifactId>dagger-clients-core</artifactId>
-    <version>1.0.0-beta.34</version>
+    <version>1.0.0</version>
 </dependency>
 ```
 
@@ -575,7 +574,7 @@ dagger check
 On the engine the CLI runs on, this runs the SDK library's unit tests
 (`packager:unit-tests`), the staleness checks of the prebuilt assets and the
 templates, and the e2e checks of `.dagger/modules/e2e`. They are not run on an
-engine at the floor, `v1.0.0-beta.26`.
+engine at the floor, `v1.0.0`.
 
 The e2e checks drive the CLI of the engine that runs them. Most CLI calls share
 the check's session. `entrypoint:cache-policy-sessions-check`,

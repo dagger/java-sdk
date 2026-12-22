@@ -27,7 +27,7 @@ type KotlinChecks {
   version no other repository publishes.
   """
   let fixture(ws: Workspace!): Workspace! {
-    let librariesVersion = javaSdk.librariesVersion + ".kotlin-SNAPSHOT"
+    let librariesVersion = javaSdk.librariesVersion + "-kotlin-SNAPSHOT"
     let schema = directory
       .withNewFile("dagger-module.toml", "name = \"core-schema\"\nengineVersion = \"" + (version.split("+")[0] ?? version) + "\"\n")
       .asModuleSource
