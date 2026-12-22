@@ -231,9 +231,9 @@ type StandaloneChecks {
   }
 
   """
-  The image a single-FROM Dockerfile under runtime/images names.
+  The image a single-FROM Dockerfile under images names.
   """
   let runtimeImage(ws: Workspace!, name: String!): String! {
-    ws.file("/runtime/images/" + name + "/Dockerfile").contents.trimSpace.trimPrefix("FROM ")
+    ws.file("/images/" + name + "/Dockerfile").contents.trimSpace.trimPrefix("FROM ")
   }
 }

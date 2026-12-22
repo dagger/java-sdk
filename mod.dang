@@ -354,7 +354,7 @@ type Mod {
 
   """
   The Dang entrypoint: main.dang from the annotation processor, and build.dang,
-  which builds the jar with the images runtime/images pins. build.dang runs the
+  which builds the jar with the images that images/ pins. build.dang runs the
   processor again under the name it ran under here, because the name decides
   which object is the module's.
   """
@@ -364,8 +364,8 @@ type Mod {
       .withNewFile(
         "build.dang",
         currentModule.source.file("entrypoint/build.dang.tmpl").contents
-          .replace("<maven-image>", dockerfileImage("runtime/images/maven/Dockerfile"))
-          .replace("<jre-image>", dockerfileImage("runtime/images/java/Dockerfile"))
+          .replace("<maven-image>", dockerfileImage("images/maven/Dockerfile"))
+          .replace("<jre-image>", dockerfileImage("images/java/Dockerfile"))
           .replace("<module-name>", name)
           .replace("<client-version>", clientVersion),
       )
@@ -450,7 +450,7 @@ type Mod {
   }
 
   """
-  The image a single-FROM Dockerfile under runtime/images names, which Dependabot
+  The image a single-FROM Dockerfile under images names, which Dependabot
   keeps up to date.
   """
   let dockerfileImage(path: String!): String! {
