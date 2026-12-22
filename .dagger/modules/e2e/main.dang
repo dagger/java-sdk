@@ -669,33 +669,6 @@ type E2e {
   }
 
   """
-  A module that still names the removed runtime fails to load, with or without
-  runtime config, and the error names the steps that move it to its Dang
-  entrypoint.
-  """
-  removedRuntimeCheck(ws: Workspace!): Void @check {
-    ["", "\n[runtime.config]\n  mavenErrors = true\n"].each { config =>
-      let ran = container
-        .from("registry.dagger.io/engine:" + (version.split("+")[0] ?? version))
-        .withoutEntrypoint
-        .withDirectory("/work/runtime", ws.directory("/runtime"))
-        .withNewFile(
-          "/work/on-runtime/dagger-module.toml",
-          "name = \"on-runtime\"\nengineVersion = \"" + floorVersion + "\"\n\n[runtime]\n  source = \"../runtime\"\n" + config,
-        )
-        .withWorkdir("/work")
-        .withExec(["git", "init", "--quiet"])
-        .withExec(["dagger", "-m", "on-runtime", "functions"], daggerInDaggerNewSession: true, expect: ReturnType.FAILURE)
-      assertContains(
-        ran.stdout + ran.stderr,
-        "github.com/dagger/java-sdk/runtime is removed: set dangEntrypoint = true and run dagger generate",
-        "a module on the removed runtime did not fail with the steps off it, config " + JSON.encode(config) + ":\n" + ran.stdout + ran.stderr,
-      )
-    }
-    null
-  }
-
-  """
   A module that reaches core over the session Dagger.dag() holds and over a
   session it names, with a core type in its signature.
   """

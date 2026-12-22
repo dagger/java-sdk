@@ -115,7 +115,7 @@ scope for it.
 `dagger generate` writes the module's types into
 `src/generated/dang/entrypoint/main.dang`, so `dagger functions` lists them
 without a build. A call builds the jar with Maven from the module directory, in
-the images `runtime/images` pins, and runs it once per call with the request on
+the images that `images/` pins, and runs it once per call with the request on
 standard input. The dispatch is the switch the annotation processor generates in
 `Entrypoint.java`; a failed function's error reaches the caller with its text.
 
@@ -134,10 +134,10 @@ again.
 
 The build/package-only runtime `github.com/dagger/java-sdk/runtime` is removed.
 A module whose `dagger-module.toml` names it without a version, or at a branch,
-resolves to a commit without the runtime and fails to load. The error says to
-set `dangEntrypoint = true` and run `dagger generate`. A module that names it
-at a tag or a commit, such as `github.com/dagger/java-sdk/runtime@v1.6.0`,
-resolves to that version's runtime, which still loads.
+resolves to a commit without the runtime and fails to load, until
+`dagger generate` moves it to the entrypoint. A module that names it at a tag or
+a commit, such as `github.com/dagger/java-sdk/runtime@v1.6.0`, resolves to that
+version's runtime, which still loads.
 
 `dagger generate` moves a module to the entrypoint when its runtime source is
 `github.com/dagger/java-sdk/runtime`, with or without a version, or the
